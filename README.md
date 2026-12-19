@@ -1,0 +1,211 @@
+# ChronoArchiveKit
+
+[![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FOpenSwiftUIProject%2FChronoArchiveKit%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/OpenSwiftUIProject/ChronoArchiveKit) [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FOpenSwiftUIProject%2FChronoArchiveKit%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/OpenSwiftUIProject/ChronoArchiveKit)
+
+`ChronoArchiveKit` is a Swift toolkit for reading, building, previewing, and compiling `.chrono-timeline` (`0xD1561A71`) widget archives directly—bypassing static SwiftUI `ViewGraph` evaluation to enable server/AI-driven widget layouts, low-memory timeline streaming, and CoreAnimation-backed `DisplayList` effects.
+
+## Highlights
+
+- **Zero-ViewGraph `.chrono-timeline` Compilation**: Streams 16-byte aligned `0xD1561A71` attachment containers with SHA-256 deduplication, keeping Widget Extension memory usage minimal across large timeline × environment matrices.
+- **Dynamic JSON & Declarative Swift DSL**: Author widgets via `Codable` JSON payloads (ideal for remote templates or LLM generation) or type-safe `@ChronoNodeBuilder` Swift syntax, complete with `{{variable}}` interpolation and size-adaptive layouts.
+- **Archive-Level `DisplayList` Animations & Filters**:
+  - Continuous 60/120fps `DisplayList.Effect.animation` loops (`Offset`, `Scale`, `Rotation`, `Opacity` + `BezierAnimation` + unbounded `RepeatAnimation`) with zero timeline reloads
+  - Real-time GPU `CAFilter` compositions (`CompositingGroup` + `blur` + `alphaThreshold` liquid Metaballs)
+  - Live `CABackdropLayer` frosted glass (`DisplayList.Content.Value.backdrop`) and alpha-masked `VariableBlurStyle` progressive blur
+  - 3D perspective foreshortening (`_Rotation3DEffect` `m34` transforms)
+  - Coordinate-targeted interactive tap hotspots (`SwiftUI.ArchivableLinkModifier` and `WidgetKit.WidgetURLModifier`)
+- **Cross-Platform Live Preview**: Drop-in `ChronoPreviewView` renders `@3x` Retina CoreGraphics + CoreText previews with live `TimelineView` animation playback and interactive hotspot hit-testing on iOS, macOS, and visionOS.
+
+## Package Products
+
+| Product | Description |
+| :--- | :--- |
+| **`ChronoArchiveCore`** | Pure-Swift `0xD1561A71` container reader/writer (`ChronoArchiveReader`, `ChronoArchiveWriter`), Protobuf wire encoder/reader, template metadata extractor, and low-level `DisplayListArchiveBuilder`. Uses only public `Foundation`, `CoreGraphics`, and `CryptoKit`. |
+| **`ChronoArchiveKit`** | High-level `ChronoDocument` JSON schema, `@ChronoNodeBuilder` Swift DSL, `@3x` CoreGraphics/CoreText renderer, `ChronoArchiveCompiler`, `ChronoFXPresets` gallery, and SwiftUI `ChronoPreviewView`. |
+| **`ChronoArchiveExtension`** | Optional, explicitly opt-in Widget Extension bridge (`ChronoArchiveExtensionRuntime` + `makeChronoShellWidgetConfiguration`) that commits compiled `.chrono-timeline` archives into active `chronod` file descriptor promises. |
+
+> **Distribution Note**: `ChronoArchiveCore` and `ChronoArchiveKit` rely strictly on public Apple SDK frameworks. `ChronoArchiveExtension` interacts with `WidgetKit`'s internal extension XPC request file handles at runtime and is intended for local development, prototyping, and non-App Store / research builds.
+
+## Installation
+
+Add `ChronoArchiveKit` to your `Package.swift`:
+
+```swift
+dependencies: [
+    .package(
+        url: "https://github.com/OpenSwiftUIProject/ChronoArchiveKit.git",
+        from: "0.1.0"
+    ),
+]
+```
+
+Add `ChronoArchiveKit` to your app or server target, and optionally `ChronoArchiveExtension` to your Widget Extension target:
+
+```swift
+.target(
+    name: "MyApp",
+    dependencies: [
+        .product(name: "ChronoArchiveKit", package: "ChronoArchiveKit"),
+    ]
+),
+.target(
+    name: "MyWidgetExtension",
+    dependencies: [
+        .product(name: "ChronoArchiveExtension", package: "ChronoArchiveKit"),
+    ]
+),
+```
+
+## Quick Start
+
+### 1. Build a Dynamic Animated Widget (Swift DSL or JSON)
+
+```swift
+import ChronoArchiveKit
+
+let document = ChronoDocument(
+    id: "vinyl-player",
+    title: "Midnight Synth",
+    background: ChronoGradient(colors: ["#0F172A", "#1E1B4B"]),
+    variables: ["track": 1]
+) {
+    // Continuous 60fps 360° spinning disc (Effect Tag 11)
+    ChronoNode.effectGroup(
+        x: 217, y: 27, width: 104, height: 104,
+        rotationAnimation: .init(fromDegrees: 0, toDegrees: 360, duration: 4.2, easeInOut: false, autoreverses: false, repeatForever: true)
+    ) {
+        ChronoNode.circle(.init(cx: 52, cy: 52, radius: 47, fill: "#090D16", stroke: "#334155", lineWidth: 1.5))
+        ChronoNode.roundedRect(.init(x: 49, y: 7, width: 6, height: 14, cornerRadius: 3, fill: "#38BDF8"))
+        ChronoNode.circle(.init(cx: 52, cy: 52, radius: 18, fill: "#10B981"))
+    }
+
+    ChronoNode.text(.init(
+        text: "Track #{{track}}",
+        x: 16, y: 48, fontSize: 18, weight: .bold, design: .rounded,
+        color: "#F8FAFC", maxWidth: 185
+    ))
+
+    // Native ArchivableLinkModifier tap hotspot
+    ChronoNode.linkButton(.init(
+        x: 16, y: 114, width: 132, height: 30,
+        label: "Next Track +1", icon: .play,
+        background: "#10B981", foreground: "#022C22",
+        url: "myapp://mutate?key=track&delta=1"
+    ))
+}
+
+let report = try ChronoArchiveCompiler.compile(document: document)
+print("Compiled \(report.archiveData.count) bytes (\(report.stateCount) states)")
+```
+
+Or decode directly from a remote/LLM JSON payload:
+
+```swift
+let document = try JSONDecoder().decode(ChronoDocument.self, from: jsonData)
+```
+
+### 2. Preview Live in SwiftUI
+
+```swift
+import ChronoArchiveKit
+import SwiftUI
+
+struct WidgetStudioView: View {
+    let document: ChronoDocument
+
+    var body: some View {
+        ChronoPreviewView(document: document, family: .systemMedium) { tappedURL in
+            print("Tapped widget hotspot:", tappedURL)
+        }
+        .frame(maxWidth: 338)
+    }
+}
+```
+
+### 3. Serve from a Zero-ViewGraph Widget Extension
+
+Link `ChronoArchiveExtension` in your Widget Extension target—no Objective-C bridging header required:
+
+```swift
+import ChronoArchiveExtension
+import SwiftUI
+import WidgetKit
+
+struct DynamicFXWidget: Widget {
+    var body: some WidgetConfiguration {
+        makeChronoShellWidgetConfiguration(
+            kind: "com.example.dynamic-fx",
+            displayName: "Dynamic FX Widget",
+            description: "Rendered directly from a compiled 0xD1561A71 archive."
+        )
+    }
+}
+
+@main
+struct MyWidgetBundle: WidgetBundle {
+    init() {
+        ChronoArchiveExtensionRuntime.installDocumentProvider { context in
+            // Resolve any ChronoDocument (from App Group JSON, SQLite, or ChronoFXPresets)
+            ChronoFXPresets.liquidMetaball().document
+        }
+    }
+
+    var body: some Widget {
+        DynamicFXWidget()
+    }
+}
+```
+
+### 4. Low-Level `DisplayList` Protobuf Construction (`ChronoArchiveCore`)
+
+If you prefer full manual control without the `ChronoDocument` layer, use `ChronoArchiveCore` directly:
+
+```swift
+import ChronoArchiveCore
+import CoreGraphics
+
+let writer = ChronoArchiveWriter()
+let rect = CGRect(x: 0, y: 0, width: 158, height: 158)
+
+let fill = DisplayListArchiveBuilder.encodeColorFillItem(
+    color: ChronoRGBA(hex: "#38BDF8"),
+    frame: CGRect(x: 44, y: 44, width: 70, height: 70),
+    identity: 1
+)
+let pulsing = DisplayListArchiveBuilder.encodeScaleAnimationItem(
+    fromScale: CGSize(width: 0.85, height: 0.85),
+    toScale: CGSize(width: 1.15, height: 1.15),
+    animation: .infiniteEaseInOut(duration: 1.6),
+    childItems: [fill],
+    frame: rect,
+    identity: 2
+)
+let stateBytes = DisplayListArchiveBuilder.encodeState(size: rect.size, rootItems: [pulsing])
+let stateIndex = writer.addAttachment(stateBytes)
+```
+
+## Supported Archive Operators & Platform Boundaries
+
+| Capability | `DisplayList` Wire Path | Host Behavior (iOS 17 / 18+) |
+| :--- | :--- | :--- |
+| Continuous 60/120fps Animations | `Effect` Tag `11` (`CodableEffectAnimation` + `RepeatAnimation`) | Runs natively on `CALayer` (`position`, `transform.scale`, `transform.rotation.z`, `opacity`) without timeline reloads |
+| Liquid Metaball Droplets | `Effect` Tag `2` (`CompositingGroup`) + Tag `9/1` (`blur`) + Tag `9/21` (`alphaThreshold`) | Real-time `CAFilter` alpha field blurring and contour thresholding |
+| Live Frosted Glass | `Content` Tag `11` (`BackdropEffect`) | Instantiates `CABackdropLayer` refracting underlying animated layers |
+| Progressive Optical Blur | `Effect` Tag `9/18` (`VariableBlurStyle`) | Alpha-masked `CAFilter.variableBlur` |
+| 3D Perspective Tilt | `Effect` Tag `22` (`_Rotation3DEffect.Data`) | Applies `CATransform3D` with `m34` foreshortening |
+| Interactive Tap Hotspots | `Effect` Tag `12` (`SwiftUI.ArchivableLinkModifier`) + Tag `10` (`Properties`) | Independent deep-link hit regions per button |
+| Custom Metal Shaders | `Effect` Tag `9/17` (`RBShader`) | **Blocked by OS**: iOS 18.5 `RenderBox` rejects archived shader deserialization (`RBCodableError Code=-1`). Prefer `CAFilter` operators above. |
+
+## Example App
+
+[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension showcasing all four built-in `ChronoFXPresets` (`vinylSpinAndAura`, `liquidMetaball`, `backdropGlassAndVariableBlur`, and `holographic3DPerspective`) plus an in-app live JSON editor:
+
+```sh
+Example/setup.sh
+```
+
+Then open `Example/ChronoArchiveKitExample.xcworkspace` and run the `ChronoArchiveKitExample` scheme on an iOS 18+ Simulator.
+
+## License
+
+`ChronoArchiveKit` is released under the [MIT License](LICENSE).
