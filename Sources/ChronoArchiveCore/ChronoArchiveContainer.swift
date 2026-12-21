@@ -205,12 +205,15 @@ public struct ChronoArchiveReader: Sendable {
         try data.withUnsafeBytes { raw in
             for idx in 0..<count {
                 let pos = tableOffset + idx * 16
-                let off = Int(UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: pos, as: UInt64.self)))
-                let sz = Int(UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: pos + 8, as: UInt64.self)))
-                guard off >= 16, sz >= 0, off + sz <= tableOffset else {
-                    throw ChronoArchiveError.attachmentOutOfBounds(index: idx, offset: off, size: sz)
+                let offU64 = UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: pos, as: UInt64.self))
+                let szU64 = UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: pos + 8, as: UInt64.self))
+                let (endU64, overflow) = offU64.addingReportingOverflow(szU64)
+                guard !overflow, offU64 >= 16, endU64 <= UInt64(tableOffset) else {
+                    let clampedOff = Int(min(offU64, UInt64(Int.max)))
+                    let clampedSz = Int(min(szU64, UInt64(Int.max)))
+                    throw ChronoArchiveError.attachmentOutOfBounds(index: idx, offset: clampedOff, size: clampedSz)
                 }
-                parsed.append(AttachmentEntry(index: idx, offset: off, size: sz))
+                parsed.append(AttachmentEntry(index: idx, offset: Int(offU64), size: Int(szU64)))
             }
         }
 

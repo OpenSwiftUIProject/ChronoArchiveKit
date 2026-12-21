@@ -1,0 +1,110 @@
+import ChronoArchiveCore
+#if canImport(Darwin)
+import ChronoArchiveKit
+import CoreGraphics
+#endif
+import Foundation
+import Testing
+
+@Suite("ChronoArchiveKit + OpenSwiftUI Interop Suite")
+struct ChronoOpenSwiftUIInteropTests {
+    @Test("Factory normalizer rewrites SwiftUI and WidgetKit factory identifiers without altering attachment count")
+    func factoryNormalizerRewritesIdentifiersLosslessly() throws {
+        let writer = ChronoArchiveWriter()
+        let rect = CGRect(x: 0, y: 0, width: 338, height: 158)
+        let linkPlist = try ChronoTemplateExtractor.encodeArchivableLinkModifierPlist(
+            url: URL(string: "chronoarchive://tap")!,
+            identity: 101,
+            size: CGSize(width: 120, height: 30)
+        )
+        let linkPlistIdx = writer.addAttachment(linkPlist)
+        let urlPlist = try ChronoTemplateExtractor.encodeWidgetURLModifierPlist(
+            url: URL(string: "chronoarchive://open")!,
+            identity: 102,
+            size: rect.size
+        )
+        let urlPlistIdx = writer.addAttachment(urlPlist)
+
+        let fill = DisplayListArchiveBuilder.encodeColorFillItem(
+            color: ChronoRGBA(hex: "#38BDF8"),
+            frame: CGRect(x: 16, y: 114, width: 120, height: 30),
+            identity: 100
+        )
+        let linkHotspot = DisplayListArchiveBuilder.encodeArchivableModifierItem(
+            factoryID: "SwiftUI.ArchivableLinkModifier",
+            bplistAttachmentIndex: linkPlistIdx,
+            childItems: [fill],
+            frame: CGRect(x: 16, y: 114, width: 120, height: 30),
+            identity: 101
+        )
+        let rootURL = DisplayListArchiveBuilder.encodeArchivableModifierItem(
+            factoryID: "WidgetKit.WidgetURLModifier",
+            bplistAttachmentIndex: urlPlistIdx,
+            childItems: [linkHotspot],
+            frame: rect,
+            identity: 102
+        )
+        let stateIdx = writer.addAttachment(DisplayListArchiveBuilder.encodeState(size: rect.size, rootItems: [rootURL]))
+        let metaBytes = try JSONEncoder().encode(ChronoArchiveMetadata(stateAttachments: [stateIdx]))
+        _ = writer.addAttachment(metaBytes, deduplicate: false)
+        let archiveData = writer.finalize()
+
+        let originalReader = try ChronoArchiveReader(data: archiveData)
+
+        var seenIDs: Set<String> = []
+        let rewritten = try ChronoArchiveFactoryNormalizer.rewriteFactoryIdentifiers(in: archiveData) { rawID, _ in
+            seenIDs.insert(rawID)
+            if rawID == "SwiftUI.ArchivableLinkModifier" {
+                return "OpenSwiftUI.ArchivableLinkModifier"
+            }
+            if rawID == "WidgetKit.WidgetURLModifier" {
+                return "ChronoCompat.WidgetURLModifier"
+            }
+            return rawID
+        }
+
+        #expect(seenIDs.contains("SwiftUI.ArchivableLinkModifier"))
+        #expect(seenIDs.contains("WidgetKit.WidgetURLModifier"))
+
+        let rewrittenReader = try ChronoArchiveReader(data: rewritten)
+        #expect(rewrittenReader.entries.count == originalReader.entries.count)
+
+        let meta = try rewrittenReader.decodeMetadata()
+        let firstState = try rewrittenReader.attachmentData(at: meta.stateAttachments[0])
+        let stateASCII = String(decoding: firstState, as: UTF8.self)
+        #expect(stateASCII.contains("OpenSwiftUI.ArchivableLinkModifier"))
+        #expect(stateASCII.contains("ChronoCompat.WidgetURLModifier"))
+        #expect(!stateASCII.contains("\u{1E}SwiftUI.ArchivableLinkModifier"))
+        #expect(!stateASCII.contains("WidgetKit.WidgetURLModifier"))
+    }
+
+    #if CHRONOARCHIVEKIT_OPENSWIFTUI && canImport(OpenSwiftUI)
+    @Test("All 4 FX showcase archives decode and render through OpenSwiftUI._ArchivedViewStates (#1334)")
+    @MainActor
+    func allFXPresetsDecodeAndRenderThroughOpenSwiftUI() throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
+
+        for preset in ChronoFXPresets.allPresets() {
+            let report = try ChronoArchiveCompiler.compile(
+                document: preset.document,
+                request: .init(targetSize: CGSize(width: 338, height: 158), family: .systemMedium)
+            )
+
+            let diagnostics = try ChronoOpenSwiftUIPlayer.inspectStates(in: report.archiveData)
+            #expect(diagnostics.count == 2)
+            #expect(diagnostics[0].containsInteractiveControls)
+            #expect(abs(diagnostics[0].size.width - 338) < 0.01)
+            #expect(abs(diagnostics[0].size.height - 158) < 0.01)
+
+            let cgImage = try ChronoOpenSwiftUIPlayer.renderCGImage(
+                from: report.archiveData,
+                stateIndex: 0,
+                isDarkAppearance: true,
+                scale: 2.0
+            )
+            #expect(cgImage.width == 676)
+            #expect(cgImage.height == 316)
+        }
+    }
+    #endif
+}

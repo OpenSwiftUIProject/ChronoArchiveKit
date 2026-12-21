@@ -20,7 +20,7 @@
 
 | Product | Description |
 | :--- | :--- |
-| **`ChronoArchiveCore`** | Pure-Swift `0xD1561A71` container reader/writer (`ChronoArchiveReader`, `ChronoArchiveWriter`), Protobuf wire encoder/reader, template metadata extractor, and low-level `DisplayListArchiveBuilder`. Uses only public `Foundation`, `CoreGraphics`, and `CryptoKit`. |
+| **`ChronoArchiveCore`** | Cross-platform (Apple + Linux) pure-Swift `0xD1561A71` container reader/writer (`ChronoArchiveReader`, `ChronoArchiveWriter`), Protobuf wire encoder/reader, template metadata extractor, factory ID normalizer, and low-level `DisplayListArchiveBuilder`. |
 | **`ChronoArchiveKit`** | High-level `ChronoDocument` JSON schema, `@ChronoNodeBuilder` Swift DSL, `@3x` CoreGraphics/CoreText renderer, `ChronoArchiveCompiler`, `ChronoFXPresets` gallery, and SwiftUI `ChronoPreviewView`. |
 | **`ChronoArchiveExtension`** | Optional, explicitly opt-in Widget Extension bridge (`ChronoArchiveExtensionRuntime` + `makeChronoShellWidgetConfiguration`) that commits compiled `.chrono-timeline` archives into active `chronod` file descriptor promises. |
 
@@ -34,7 +34,7 @@ Add `ChronoArchiveKit` to your `Package.swift`:
 dependencies: [
     .package(
         url: "https://github.com/OpenSwiftUIProject/ChronoArchiveKit.git",
-        from: "0.1.0"
+        from: "0.0.1"
     ),
 ]
 ```
@@ -54,6 +54,14 @@ Add `ChronoArchiveKit` to your app or server target, and optionally `ChronoArchi
         .product(name: "ChronoArchiveExtension", package: "ChronoArchiveKit"),
     ]
 ),
+```
+
+### AI Coding Agent Skill
+
+`ChronoArchiveKit` ships an agent-ready integration skill ([`skills/chrono-archive-kit/SKILL.md`](skills/chrono-archive-kit/SKILL.md)) with full `ChronoDocument` JSON schemas, LLM system-prompt templates, App Group extension recipes, and 60/120fps `DisplayList` effect patterns for Claude Code, Codex, Cursor, and Antigravity:
+
+```sh
+npx skills add OpenSwiftUIProject/ChronoArchiveKit
 ```
 
 ## Quick Start
@@ -156,7 +164,47 @@ struct MyWidgetBundle: WidgetBundle {
 }
 ```
 
-### 4. Low-Level `DisplayList` Protobuf Construction (`ChronoArchiveCore`)
+### 4. Live 1:1 `DisplayList` Playback with the `OpenSwiftUI` Trait
+
+By default, `ChronoArchiveKit` does not compile or link `OpenSwiftUI`. Enable the optional `OpenSwiftUI` package trait to decode and host `.chrono-timeline` archives directly through `OpenSwiftUI`'s native `_ArchivedViewStates` and `DisplayList` renderer (including live CoreAnimation `EffectAnimator` loops, `CAFilter` passes, and `CABackdropLayer` materials):
+
+```swift
+.package(
+    url: "https://github.com/OpenSwiftUIProject/ChronoArchiveKit.git",
+    from: "0.0.1",
+    traits: ["OpenSwiftUI"]
+)
+```
+
+Or from the command line:
+
+```sh
+swift test --traits OpenSwiftUI
+```
+
+> To build and test against a local `OpenSwiftUI` `main` checkout (`#1334`+), pass `CHRONOARCHIVEKIT_OPENSWIFTUI_PATH=/path/to/OpenSwiftUI` (and `OPENSWIFTUI_USE_LOCAL_DEPS=1` when using sibling checkouts).
+
+Once enabled, embed `ChronoOpenSwiftUIPreviewView` in SwiftUI or inspect/render archives via `ChronoOpenSwiftUIPlayer`:
+
+```swift
+import ChronoArchiveKit
+import SwiftUI
+
+struct NativeArchiveStage: View {
+    let archiveData: Data
+
+    var body: some View {
+        ChronoOpenSwiftUIPreviewView(
+            archiveData: archiveData,
+            stateIndex: 0,
+            isDarkAppearance: true
+        )
+        .frame(width: 338, height: 158)
+    }
+}
+```
+
+### 5. Low-Level `DisplayList` Protobuf Construction (`ChronoArchiveCore`)
 
 If you prefer full manual control without the `ChronoDocument` layer, use `ChronoArchiveCore` directly:
 

@@ -1,7 +1,9 @@
 import ChronoArchiveCore
+#if canImport(Darwin)
 import ChronoArchiveExtension
 import ChronoArchiveKit
 import CoreGraphics
+#endif
 import Foundation
 import Testing
 
@@ -61,6 +63,17 @@ struct ChronoArchiveKitTests {
 
         unaligned = Data(repeating: 0, count: 32)
         #expect(!ChronoArchiveReader.isValidArchive(unaligned))
+
+        // Crafted overflow entry (offset = UInt64.max, size = UInt64.max, count = 1, magic = 0xD1561A71)
+        var overflowArchive = Data(repeating: 0, count: 16)
+        var maxU64 = UInt64.max.littleEndian
+        withUnsafeBytes(of: &maxU64) { overflowArchive.append(contentsOf: $0) }
+        withUnsafeBytes(of: &maxU64) { overflowArchive.append(contentsOf: $0) }
+        var oneU32 = UInt32(1).littleEndian
+        var magicU32 = ChronoArchiveWriter.archiveMagic.littleEndian
+        withUnsafeBytes(of: &oneU32) { overflowArchive.append(contentsOf: $0) }
+        withUnsafeBytes(of: &magicU32) { overflowArchive.append(contentsOf: $0) }
+        #expect(!ChronoArchiveReader.isValidArchive(overflowArchive))
     }
 
     // MARK: - 2. DisplayList Protobuf Wire Format Invariants
@@ -143,6 +156,7 @@ struct ChronoArchiveKitTests {
 
     // MARK: - 3. Universal CHSWidget Kind & Template Metadata Extraction
 
+    #if canImport(Darwin)
     @objc(CAKTestWidgetStub)
     private final class TestWidgetStub: NSObject, NSSecureCoding {
         static var supportsSecureCoding: Bool { true }
@@ -282,4 +296,5 @@ struct ChronoArchiveKitTests {
         ChronoArchiveExtensionRuntime.uninstall()
         #expect(!ChronoArchiveExtensionRuntime.hasActiveProvider)
     }
+    #endif
 }

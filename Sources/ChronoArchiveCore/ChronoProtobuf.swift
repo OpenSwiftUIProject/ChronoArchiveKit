@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 // MARK: - ChronoProtobufEncoder
@@ -148,9 +150,12 @@ public enum ChronoProtobufReader {
                 offset += 8
                 fields.append(ChronoProtobufField(tag: tag, value: .fixed64(bits)))
             case 2:
-                guard let lenU64 = readVarint() else { return nil }
+                guard let lenU64 = readVarint(),
+                      lenU64 <= UInt64(bytes.count - offset)
+                else {
+                    return nil
+                }
                 let len = Int(lenU64)
-                guard len >= 0, offset + len <= bytes.count else { return nil }
                 let sub = Data(bytes[offset..<(offset + len)])
                 offset += len
                 fields.append(ChronoProtobufField(tag: tag, value: .lengthDelimited(sub)))

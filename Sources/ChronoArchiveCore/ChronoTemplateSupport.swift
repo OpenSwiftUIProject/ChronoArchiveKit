@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 // MARK: - ChronoWidgetFamily
@@ -276,7 +278,7 @@ public enum ChronoTemplateExtractor {
                 configuration: EncodedLinkConfiguration(url: url, isSensitive: isSensitive)
             ),
             identity: EncodedIdentity(value: identity),
-            size: size
+            size: [Double(size.width), Double(size.height)]
         )
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -291,7 +293,7 @@ public enum ChronoTemplateExtractor {
         let factory = EncodedArchivableFactory(
             modifier: EncodedWidgetURLModifier(url: url),
             identity: EncodedIdentity(value: identity),
-            size: size
+            size: [Double(size.width), Double(size.height)]
         )
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -387,7 +389,7 @@ public enum ChronoTemplateExtractor {
     private struct EncodedArchivableFactory<Modifier: Codable>: Codable {
         var modifier: Modifier
         var identity: EncodedIdentity
-        var size: CGSize
+        var size: [Double]
     }
 
     private static func shouldDrawBackground(renderSchemeDict: [String: Any]) -> Bool {
