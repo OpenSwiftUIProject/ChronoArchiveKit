@@ -15,6 +15,8 @@ public enum ChronoArchiveCompiler {
         public var baseDate: Date
         public var isPlaceholder: Bool
         public var templateAuxiliaryPlist: Data?
+        public var templateAppIntents: [ChronoExtractedAppIntent]
+        public var templateMetadata: ChronoArchiveMetadata?
 
         public init(
             targetSize: CGSize = CGSize(width: 338, height: 158),
@@ -24,7 +26,9 @@ public enum ChronoArchiveCompiler {
             containerBundleID: String = "org.openswiftuiproject.openswiftui.chronoarchivekit.example",
             baseDate: Date = Date(),
             isPlaceholder: Bool = false,
-            templateAuxiliaryPlist: Data? = nil
+            templateAuxiliaryPlist: Data? = nil,
+            templateAppIntents: [ChronoExtractedAppIntent] = [],
+            templateMetadata: ChronoArchiveMetadata? = nil
         ) {
             self.targetSize = targetSize
             self.family = family ?? ChronoWidgetFamily.infer(from: targetSize)
@@ -34,9 +38,11 @@ public enum ChronoArchiveCompiler {
             self.baseDate = baseDate
             self.isPlaceholder = isPlaceholder
             self.templateAuxiliaryPlist = templateAuxiliaryPlist
+            self.templateAppIntents = templateAppIntents
+            self.templateMetadata = templateMetadata
         }
 
-        /// Builds a `CompileRequest` matching the size, family, kind, and auxiliary plist extracted from a template archive.
+        /// Builds a `CompileRequest` matching the size, family, kind, auxiliary plist, metadata, and extracted App Intents from a template archive.
         public static func matching(
             template: ChronoExtractedTemplate,
             fallbackKind: String = "org.openswiftuiproject.openswiftui.chronoarchivekit.widget",
@@ -49,7 +55,9 @@ public enum ChronoArchiveCompiler {
                 widgetKind: template.widgetKind ?? fallbackKind,
                 baseDate: baseDate,
                 isPlaceholder: isPlaceholder,
-                templateAuxiliaryPlist: template.auxiliaryPlist
+                templateAuxiliaryPlist: template.auxiliaryPlist,
+                templateAppIntents: template.appIntents,
+                templateMetadata: template.archiveMetadata
             )
         }
     }
@@ -60,6 +68,7 @@ public enum ChronoArchiveCompiler {
         public var uniqueAttachmentCount: Int
         public var entryCount: Int
         public var interactiveHotspotCount: Int
+        public var unmatchedAppIntentCount: Int = 0
         public var targetSize: CGSize
     }
 
@@ -86,6 +95,7 @@ public enum ChronoArchiveCompiler {
         var viewMetadataEntries: [[String: Any]] = []
         var identityCounter: UInt32 = 100
         var maxHotspotsInEntry = 0
+        var maxUnmatchedAppIntentsInEntry = 0
 
         for entry in activeEntries {
             let entryURLString = (entry.entryURL ?? document.defaultURL)
@@ -106,17 +116,21 @@ public enum ChronoArchiveCompiler {
                     stateResult = cached
                 } else {
                     var hotspotCount = 0
+                    var unmatchedIntentCount = 0
                     let contentItems = try compileDisplayListItems(
                         nodes: resolvedNodes,
                         canvasSize: request.targetSize,
                         background: document.background,
                         drawsBackground: perm.drawsBackground,
                         isDark: perm.isDark,
+                        templateAppIntents: request.templateAppIntents,
                         writer: writer,
                         identityCounter: &identityCounter,
-                        hotspotCounter: &hotspotCount
+                        hotspotCounter: &hotspotCount,
+                        unmatchedIntentCounter: &unmatchedIntentCount
                     )
                     maxHotspotsInEntry = max(maxHotspotsInEntry, hotspotCount)
+                    maxUnmatchedAppIntentsInEntry = max(maxUnmatchedAppIntentsInEntry, unmatchedIntentCount)
 
                     let rootItems: [Data]
                     if let entryURL {
@@ -184,15 +198,18 @@ public enum ChronoArchiveCompiler {
         )
         let dataAttachmentIndex = writer.addAttachment(auxData, deduplicate: false)
 
+        let templateMeta = request.templateMetadata
         let metadata = ChronoArchiveMetadata(
-            majorVersion: 13,
+            majorVersion: templateMeta?.majorVersion ?? 13,
             stateAttachments: stateAttachmentIndices,
             stableIDsAttachment: nil,
             dataAttachment: dataAttachmentIndex,
             archiveID: UUID(),
-            deploymentVersion: 2,
-            preferredBundleLanguage: "en",
-            preferredCompositionLanguage: 0
+            deploymentVersion: templateMeta?.deploymentVersion ?? 2,
+            linkedOnVersion: templateMeta?.linkedOnVersion,
+            encodingStyle: templateMeta?.encodingStyle,
+            preferredBundleLanguage: templateMeta?.preferredBundleLanguage ?? "en",
+            preferredCompositionLanguage: templateMeta?.preferredCompositionLanguage ?? 0
         )
         let metadataJSON = try JSONEncoder().encode(metadata)
         _ = writer.addAttachment(metadataJSON, deduplicate: false)
@@ -204,6 +221,7 @@ public enum ChronoArchiveCompiler {
             uniqueAttachmentCount: writer.attachmentCount,
             entryCount: activeEntries.count,
             interactiveHotspotCount: maxHotspotsInEntry,
+            unmatchedAppIntentCount: maxUnmatchedAppIntentsInEntry,
             targetSize: request.targetSize
         )
     }
@@ -216,9 +234,11 @@ public enum ChronoArchiveCompiler {
         background: ChronoGradient?,
         drawsBackground: Bool,
         isDark: Bool,
+        templateAppIntents: [ChronoExtractedAppIntent],
         writer: ChronoArchiveWriter,
         identityCounter: inout UInt32,
-        hotspotCounter: inout Int
+        hotspotCounter: inout Int,
+        unmatchedIntentCounter: inout Int
     ) throws -> [Data] {
         var items: [Data] = []
         var pendingStaticBatch: [ChronoNode] = []
@@ -252,7 +272,13 @@ public enum ChronoArchiveCompiler {
             switch node {
             case .linkButton(let btn):
                 try flushStaticBatch()
-                if let button = try ChronoVectorRenderer.renderButtonLayer(btn, isDark: isDark) {
+                let matchedIntent = btn.appIntent.flatMap { matchTemplateIntent($0, in: templateAppIntents) }
+                if btn.appIntent != nil && matchedIntent == nil {
+                    unmatchedIntentCounter += 1
+                }
+                let fallbackURL = URL(string: btn.url)
+                if matchedIntent != nil || fallbackURL != nil {
+                    let button = try ChronoVectorRenderer.renderButtonVisualLayer(btn, isDark: isDark)
                     hotspotCounter += 1
                     let btnPNGIndex = writer.addAttachment(button.pngData)
                     identityCounter &+= 1
@@ -267,27 +293,58 @@ public enum ChronoArchiveCompiler {
                         seed: 1
                     )
 
-                    identityCounter &+= 1
-                    let linkModifierIdentity = identityCounter
-                    let linkBplist = try ChronoTemplateExtractor.encodeArchivableLinkModifierPlist(
-                        url: button.url,
-                        identity: linkModifierIdentity,
-                        size: button.frame.size
-                    )
-                    let linkBplistIndex = writer.addAttachment(linkBplist)
+                    var buttonContent = btnDrawingItem
+                    if let scale = btn.effectivePressScale {
+                        identityCounter &+= 1
+                        let scaleIdentity = identityCounter
+                        func scaledButton(_ factor: CGFloat) -> Data {
+                            DisplayListArchiveBuilder.encodeScaleTransformItem(
+                                scaleX: factor, scaleY: factor, childItems: [btnDrawingItem],
+                                frame: btnLocalFrame, identity: scaleIdentity
+                            )
+                        }
+                        identityCounter &+= 1
+                        buttonContent = DisplayListArchiveBuilder.encodeInteractivePressStatesItem(
+                            normalItems: [scaledButton(1)], pressedItems: [scaledButton(scale)],
+                            frame: btnLocalFrame, identity: identityCounter
+                        )
+                    }
 
-                    let linkModifierItem = DisplayListArchiveBuilder.encodeArchivableModifierItem(
-                        factoryID: "SwiftUI.ArchivableLinkModifier",
-                        bplistAttachmentIndex: linkBplistIndex,
-                        childItems: [btnDrawingItem],
+                    identityCounter &+= 1
+                    let modifierIdentity = identityCounter
+                    let factoryID: String
+                    let modifierBplist: Data
+                    if let matchedIntent {
+                        factoryID = matchedIntent.factoryID
+                        modifierBplist = try ChronoTemplateExtractor.retargetArchivableModifierPlist(
+                            matchedIntent.factoryPlist,
+                            identity: modifierIdentity,
+                            size: button.frame.size
+                        )
+                    } else if let fallbackURL {
+                        factoryID = ChronoTemplateExtractor.archivableLinkFactoryID
+                        modifierBplist = try ChronoTemplateExtractor.encodeArchivableLinkModifierPlist(
+                            url: fallbackURL,
+                            identity: modifierIdentity,
+                            size: button.frame.size
+                        )
+                    } else {
+                        continue
+                    }
+                    let modifierBplistIndex = writer.addAttachment(modifierBplist)
+
+                    let modifierItem = DisplayListArchiveBuilder.encodeArchivableModifierItem(
+                        factoryID: factoryID,
+                        bplistAttachmentIndex: modifierBplistIndex,
+                        childItems: [buttonContent],
                         frame: btnLocalFrame,
-                        identity: linkModifierIdentity
+                        identity: modifierIdentity
                     )
 
                     identityCounter &+= 1
                     let interactiveWrapperItem = DisplayListArchiveBuilder.encodePropertiesItem(
                         mask: DisplayListArchiveBuilder.archivesInteractiveControlsMask,
-                        childItems: [linkModifierItem],
+                        childItems: [modifierItem],
                         frame: button.frame,
                         identity: identityCounter
                     )
@@ -309,9 +366,11 @@ public enum ChronoArchiveCompiler {
                 let groupItem = try compileEffectGroupItem(
                     group,
                     isDark: isDark,
+                    templateAppIntents: templateAppIntents,
                     writer: writer,
                     identityCounter: &identityCounter,
-                    hotspotCounter: &hotspotCounter
+                    hotspotCounter: &hotspotCounter,
+                    unmatchedIntentCounter: &unmatchedIntentCounter
                 )
                 items.append(groupItem)
 
@@ -383,12 +442,30 @@ public enum ChronoArchiveCompiler {
         )
     }
 
+    private static func matchTemplateIntent(
+        _ key: String,
+        in intents: [ChronoExtractedAppIntent]
+    ) -> ChronoExtractedAppIntent? {
+        guard !intents.isEmpty else { return nil }
+        if key.isEmpty || key == "*" {
+            return intents.first
+        }
+        if let idx = Int(key), intents.indices.contains(idx) {
+            return intents[idx]
+        }
+        let exact = intents.filter { $0.identifier == key }
+        let matches = exact.isEmpty ? intents.filter { $0.identifier?.hasSuffix(".\(key)") == true } : exact
+        return matches.first(where: \.isEnabled) ?? matches.first
+    }
+
     private static func compileEffectGroupItem(
         _ group: ChronoNode.EffectGroupNode,
         isDark: Bool,
+        templateAppIntents: [ChronoExtractedAppIntent],
         writer: ChronoArchiveWriter,
         identityCounter: inout UInt32,
-        hotspotCounter: inout Int
+        hotspotCounter: inout Int,
+        unmatchedIntentCounter: inout Int
     ) throws -> Data {
         let localSize = CGSize(width: max(1, group.width), height: max(1, group.height))
         let localFrame = CGRect(origin: .zero, size: localSize)
@@ -400,9 +477,11 @@ public enum ChronoArchiveCompiler {
             background: nil,
             drawsBackground: false,
             isDark: isDark,
+            templateAppIntents: templateAppIntents,
             writer: writer,
             identityCounter: &identityCounter,
-            hotspotCounter: &hotspotCounter
+            hotspotCounter: &hotspotCounter,
+            unmatchedIntentCounter: &unmatchedIntentCounter
         )
 
         typealias WrapperFn = ([Data], CGRect, UInt32) -> Data

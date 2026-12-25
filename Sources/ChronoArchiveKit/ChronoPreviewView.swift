@@ -13,6 +13,8 @@ public struct ChronoPreviewView: View {
     public var onTapHotspot: ((URL) -> Void)?
 
     @Environment(\.colorScheme) private var environmentColorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pressedHotspotIndex: Int?
 
     public init(
         document: ChronoDocument,
@@ -64,7 +66,8 @@ public struct ChronoPreviewView: View {
             document: document,
             canvasSize: targetPt,
             isDark: effectiveDark,
-            previewTime: previewTime
+            previewTime: previewTime,
+            pressedHotspotIndex: reduceMotion ? nil : pressedHotspotIndex
         )
 
         GeometryReader { geo in
@@ -82,13 +85,13 @@ public struct ChronoPreviewView: View {
                 }
 
                 if let onTapHotspot {
-                    ForEach(Array(rendered.hotspots.enumerated()), id: \.offset) { _, hotspot in
+                    ForEach(Array(rendered.hotspots.enumerated()), id: \.offset) { index, hotspot in
                         Button {
                             onTapHotspot(hotspot.url)
                         } label: {
                             Color.white.opacity(0.001)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(HotspotButtonStyle(index: index, pressedIndex: $pressedHotspotIndex))
                         .frame(
                             width: max(1, hotspot.frame.width * sx),
                             height: max(1, hotspot.frame.height * sy)
@@ -101,6 +104,25 @@ public struct ChronoPreviewView: View {
                     }
                 }
             }
+        }
+    }
+
+    private struct HotspotButtonStyle: ButtonStyle {
+        let index: Int
+        @Binding var pressedIndex: Int?
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .onChange(of: configuration.isPressed) { _, isPressed in
+                    if isPressed {
+                        pressedIndex = index
+                    } else if pressedIndex == index {
+                        pressedIndex = nil
+                    }
+                }
+                .onDisappear {
+                    if pressedIndex == index { pressedIndex = nil }
+                }
         }
     }
 }

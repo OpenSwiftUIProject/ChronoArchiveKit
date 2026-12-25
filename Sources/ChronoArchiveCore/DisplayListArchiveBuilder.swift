@@ -143,6 +143,18 @@ public enum DisplayListArchiveBuilder {
     /// Bitmask value (`1 << 3`) marking a `DisplayList` subtree as containing interactive controls.
     public static let archivesInteractiveControlsMask: UInt8 = 1 << 3
 
+    /// SwiftUI `StrongHash(of: false)` (`SHA-1([0x00])`), matched by `content.temporalState(isPressed)` when unpressed.
+    public static let boolFalseStateHash = Data([
+        0x5B, 0xA9, 0x3C, 0x9D, 0xB0, 0xCF, 0xF9, 0x3F, 0x52, 0xB5,
+        0x21, 0xD7, 0x42, 0x0E, 0x43, 0xF6, 0xED, 0xA2, 0x78, 0x4F,
+    ])
+
+    /// SwiftUI `StrongHash(of: true)` (`SHA-1([0x01])`), matched by `content.temporalState(isPressed)` when pressed.
+    public static let boolTrueStateHash = Data([
+        0xBF, 0x8B, 0x45, 0x30, 0xD8, 0xD2, 0x46, 0xDD, 0x74, 0xAC,
+        0x53, 0xA1, 0x34, 0x71, 0xBB, 0xA1, 0x79, 0x41, 0xDF, 0xF7,
+    ])
+
     // MARK: Geometry & Color Primitives
 
     public static func encodeSize(_ size: CGSize) -> Data {
@@ -388,7 +400,7 @@ public enum DisplayListArchiveBuilder {
         )
     }
 
-    /// Encodes `DisplayList.Effect.archivable` (Effect Tag 12), used for `SwiftUI.ArchivableLinkModifier` and `WidgetKit.WidgetURLModifier`.
+    /// Encodes `DisplayList.Effect.archivable` (Effect Tag 12), used for `SwiftUI.ArchivableLinkModifier`, `SwiftUI.ArchivableButtonAppIntentModifier`, and `WidgetKit.WidgetURLModifier`.
     public static func encodeArchivableModifierItem(
         factoryID: String,
         bplistAttachmentIndex: Int,
@@ -409,6 +421,53 @@ public enum DisplayListArchiveBuilder {
             frame: frame,
             identity: identity
         )
+    }
+
+    /// Encodes an anchor-centered scale transform via `DisplayList.Effect.transform(.affine)` (Effect Tag 7).
+    public static func encodeScaleTransformItem(
+        scaleX: CGFloat,
+        scaleY: CGFloat,
+        anchor: CGPoint = CGPoint(x: 0.5, y: 0.5),
+        childItems: [Data],
+        frame: CGRect,
+        identity: UInt32
+    ) -> Data {
+        let tx = frame.size.width * anchor.x * (1.0 - scaleX)
+        let ty = frame.size.height * anchor.y * (1.0 - scaleY)
+        return wrapEffectItem(
+            effectValueBody: { effectVal in
+                effectVal.messageField(7) { affine in
+                    if scaleX != 1 { affine.cgFloatField(1, scaleX, omitZero: false) }
+                    if scaleY != 1 { affine.cgFloatField(4, scaleY, omitZero: false) }
+                    if tx != 0 { affine.cgFloatField(5, tx, omitZero: false) }
+                    if ty != 0 { affine.cgFloatField(6, ty, omitZero: false) }
+                }
+            },
+            childItems: childItems,
+            frame: frame,
+            identity: identity
+        )
+    }
+
+    /// Encodes the two branches selected by the archived button's isPressed value.
+    public static func encodeInteractivePressStatesItem(
+        normalItems: [Data],
+        pressedItems: [Data],
+        frame: CGRect,
+        identity: UInt32
+    ) -> Data {
+        ChronoProtobufEncoder.encode { item in
+            item.messageField(5) { states in
+                for (key, items) in [(boolFalseStateHash, normalItems), (boolTrueStateHash, pressedItems)] {
+                    states.messageField(1) { entry in
+                        entry.messageField(1) { $0.dataField(1, key) }
+                        entry.dataField(2, encodeDisplayList(items: items))
+                    }
+                }
+            }
+            item.dataField(3, encodeRect(frame))
+            item.varintField(4, UInt64(identity))
+        }
     }
 
     // MARK: Continuous 60/120fps Effect Animations (Effect Tag 11)

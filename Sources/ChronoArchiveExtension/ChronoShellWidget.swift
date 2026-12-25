@@ -1,4 +1,7 @@
 #if canImport(WidgetKit) && canImport(SwiftUI)
+#if canImport(AppIntents)
+import AppIntents
+#endif
 import SwiftUI
 import WidgetKit
 
@@ -37,22 +40,45 @@ public struct ChronoShellTimelineProvider: TimelineProvider {
     }
 }
 
+#if canImport(AppIntents)
+/// Minimal non-empty `Button(intent:)` placed inside `templateControls` so `WidgetKit` emits an authentic
+/// `SwiftUI.ArchivableButtonAppIntentModifier` payload into the shell archive for `ChronoArchiveCompiler` to reuse.
+@available(iOS 17.0, macOS 14.0, visionOS 1.0, *)
+public struct ChronoIntentSeedButton<Intent: AppIntent>: View {
+    public var intent: Intent
+
+    public init(intent: Intent) {
+        self.intent = intent
+    }
+
+    public var body: some View {
+        Button(intent: intent) {
+            Color.white.opacity(0.01)
+                .frame(width: 1, height: 1)
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif
+
 // MARK: - ChronoShellWidgetConfiguration
 
-/// Helper that creates a zero-layout `StaticConfiguration` shell ready to be populated by `ChronoArchiveExtensionRuntime`.
+/// Embeds optional template controls so WidgetKit archives their native App Intent payloads.
 @MainActor
-public func makeChronoShellWidgetConfiguration(
+public func makeChronoShellWidgetConfiguration<TemplateControls: View>(
     kind: String,
     displayName: LocalizedStringKey,
     description: LocalizedStringKey,
     families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge],
-    reloadInterval: TimeInterval = 900
+    reloadInterval: TimeInterval = 900,
+    @ViewBuilder templateControls: @escaping () -> TemplateControls = { EmptyView() }
 ) -> some WidgetConfiguration {
     StaticConfiguration(
         kind: kind,
         provider: ChronoShellTimelineProvider(reloadInterval: reloadInterval)
     ) { _ in
         Color.clear
+            .overlay { templateControls() }
             .containerBackground(.clear, for: .widget)
     }
     .configurationDisplayName(displayName)

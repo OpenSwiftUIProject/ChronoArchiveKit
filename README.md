@@ -246,7 +246,7 @@ let stateIndex = writer.addAttachment(stateBytes)
 
 ## Example App
 
-[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension showcasing all four built-in `ChronoFXPresets` (`vinylSpinAndAura`, `liquidMetaball`, `backdropGlassAndVariableBlur`, and `holographic3DPerspective`) plus an in-app live JSON editor:
+[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension showcasing all five built-in `ChronoFXPresets` (`interactivePressDeck`, `vinylSpinAndAura`, `liquidMetaball`, `backdropGlassAndVariableBlur`, and `holographic3DPerspective`) plus an in-app live JSON editor:
 
 ```sh
 Example/setup.sh

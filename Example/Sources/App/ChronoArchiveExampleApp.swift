@@ -4,10 +4,12 @@ import WidgetKit
 
 @main
 struct ChronoArchiveExampleApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var activeDocument: ChronoDocument = ExampleSharedStore.load(forKind: ExampleWidgetSlot.active.rawValue)
     @State private var selectedFamily: ChronoWidgetFamily = .systemMedium
     @State private var showingJSONEditor = false
     @State private var jsonDraft = ""
+    @State private var draftSource: ChronoDocument?
     @State private var statusBanner: String?
 
     private let presets = ChronoFXPresets.allPresets()
@@ -27,6 +29,7 @@ struct ChronoArchiveExampleApp: App {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Edit JSON") {
+                            draftSource = activeDocument
                             let enc = JSONEncoder()
                             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
                             jsonDraft = (try? enc.encode(activeDocument)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -36,6 +39,11 @@ struct ChronoArchiveExampleApp: App {
                 }
                 .sheet(isPresented: $showingJSONEditor) {
                     jsonEditorSheet
+                }
+                .onChange(of: scenePhase) {
+                    if scenePhase == .active {
+                        activeDocument = ExampleSharedStore.load(forKind: ExampleWidgetSlot.active.rawValue)
+                    }
                 }
                 .onOpenURL { url in
                     if let updated = ExampleSharedStore.handleActionURL(url) {
@@ -91,7 +99,7 @@ struct ChronoArchiveExampleApp: App {
 
             HStack(spacing: 10) {
                 Button {
-                    syncToSlot(.active)
+                    syncToSlot(.active, mergingChangesSince: activeDocument)
                 } label: {
                     Label("Sync Active Widget", systemImage: "bolt.fill")
                         .font(.footnote.weight(.semibold))
@@ -128,8 +136,7 @@ struct ChronoArchiveExampleApp: App {
 
             ForEach(presets) { preset in
                 Button {
-                    activeDocument = preset.document
-                    syncToSlot(.active)
+                    syncToSlot(.active, document: preset.document)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -177,9 +184,8 @@ struct ChronoArchiveExampleApp: App {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Compile & Sync") {
                             if let data = jsonDraft.data(using: .utf8),
-                               let decoded = try? JSONDecoder().decode(ChronoDocument.self, from: data) {
-                                activeDocument = decoded
-                                syncToSlot(.active)
+                               let decoded = try? JSONDecoder().decode(ChronoDocument.self, from: data),
+                               syncToSlot(.active, document: decoded, mergingChangesSince: draftSource) {
                                 showingJSONEditor = false
                             }
                         }
@@ -189,10 +195,16 @@ struct ChronoArchiveExampleApp: App {
         }
     }
 
-    private func syncToSlot(_ slot: ExampleWidgetSlot) {
+    @discardableResult
+    private func syncToSlot(
+        _ slot: ExampleWidgetSlot,
+        document: ChronoDocument? = nil,
+        mergingChangesSince original: ChronoDocument? = nil
+    ) -> Bool {
         do {
-            try ExampleSharedStore.save(activeDocument, for: slot)
-            let report = try ChronoArchiveCompiler.compile(document: activeDocument)
+            let saved = try ExampleSharedStore.save(document ?? activeDocument, for: slot, mergingChangesSince: original)
+            if slot == .active { activeDocument = saved }
+            let report = try ChronoArchiveCompiler.compile(document: saved)
             let kb = Double(report.archiveData.count) / 1024.0
             statusBanner = String(
                 format: "Compiled 0xD1561A71 · %.1f KB · %d states · %d hotspots -> %@",
@@ -202,8 +214,10 @@ struct ChronoArchiveExampleApp: App {
                 slot.displayName
             )
             WidgetCenter.shared.reloadAllTimelines()
+            return true
         } catch {
             statusBanner = "Error: \(error.localizedDescription)"
+            return false
         }
     }
 }

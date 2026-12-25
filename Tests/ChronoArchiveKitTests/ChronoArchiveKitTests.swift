@@ -1,7 +1,7 @@
 import ChronoArchiveCore
 #if canImport(Darwin)
 import ChronoArchiveExtension
-import ChronoArchiveKit
+@testable import ChronoArchiveKit
 import CoreGraphics
 #endif
 import Foundation
@@ -154,6 +154,41 @@ struct ChronoArchiveKitTests {
         }
     }
 
+    @Test("Pressed state scales around the center and shares the normal drawing")
+    func interactiveStatesAndAffineScaleWireFormat() throws {
+        func messages(_ data: Data, _ tags: UInt64...) -> [Data] {
+            tags.reduce([data]) { messages, tag in
+                messages.flatMap { message in
+                    (ChronoProtobufReader.decodeFields(from: message) ?? []).compactMap { field -> Data? in
+                        guard field.tag == tag, case .lengthDelimited(let bytes) = field.value else { return nil }
+                        return bytes
+                    }
+                }
+            }
+        }
+
+        let frame = CGRect(x: 0, y: 0, width: 155, height: 65)
+        let drawing = DisplayListArchiveBuilder.encodeColorFillItem(color: .white, frame: frame, identity: 1)
+        let scaled = DisplayListArchiveBuilder.encodeScaleTransformItem(
+            scaleX: 0.98, scaleY: 0.98, childItems: [drawing], frame: frame, identity: 2
+        )
+        let item = DisplayListArchiveBuilder.encodeInteractivePressStatesItem(
+            normalItems: [drawing], pressedItems: [scaled], frame: frame, identity: 3
+        )
+        let entries = messages(item, 5, 1)
+        try #require(entries.count == 2)
+        #expect(messages(entries[0], 1, 1) == [DisplayListArchiveBuilder.boolFalseStateHash])
+        #expect(messages(entries[1], 1, 1) == [DisplayListArchiveBuilder.boolTrueStateHash])
+        #expect(messages(entries[0], 2, 1) == [drawing])
+        #expect(messages(entries[1], 2, 1, 2, 2, 1) == [drawing])
+        let affine = try #require(messages(entries[1], 2, 1, 2, 1, 7).first)
+        let fields = try #require(ChronoProtobufReader.decodeFields(from: affine))
+        for (tag, expected) in [(1, 0.98), (4, 0.98), (5, 1.55), (6, 0.65)] {
+            let value = try #require(fields.first { $0.tag == UInt64(tag) }?.value.floatValue)
+            #expect(abs(value - CGFloat(expected)) < 0.0005)
+        }
+    }
+
     // MARK: - 3. Universal CHSWidget Kind & Template Metadata Extraction
 
     #if canImport(Darwin)
@@ -176,6 +211,116 @@ struct ChronoArchiveKitTests {
         required init?(coder: NSCoder) {
             self.kind = coder.decodeObject(of: NSString.self, forKey: "kind") as? String ?? ""
             self.family = coder.decodeInteger(forKey: "family")
+        }
+    }
+
+    @objc(CAKTestLNActionStub)
+    private final class TestLNActionStub: NSObject, NSSecureCoding {
+        static var supportsSecureCoding: Bool { true }
+        let identifier: String
+
+        init(identifier: String) {
+            self.identifier = identifier
+        }
+
+        func encode(with coder: NSCoder) {
+            coder.encode(identifier, forKey: "identifier")
+        }
+
+        required init?(coder: NSCoder) {
+            self.identifier = coder.decodeObject(of: NSString.self, forKey: "identifier") as? String ?? ""
+        }
+    }
+
+    @Test("Intent matching preserves declaration order, enabled state and modifier fields")
+    func templateAppIntentExtractionAndInteractiveDeckCompilation() throws {
+        let writer = ChronoArchiveWriter()
+        let frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let identifier = "org.example.IncrementChronoCounterIntent"
+        let action = try NSKeyedArchiver.archivedData(
+            withRootObject: TestLNActionStub(identifier: identifier), requiringSecureCoding: true
+        )
+        func addState(_ modifier: [String: Any], identity: UInt32) throws -> Int {
+            let plist = try PropertyListSerialization.data(
+                fromPropertyList: [["identity": ["value": identity], "size": [1, 1], "modifier": modifier]],
+                format: .binary, options: 0
+            )
+            let item = DisplayListArchiveBuilder.encodeArchivableModifierItem(
+                factoryID: ChronoTemplateExtractor.archivableButtonAppIntentFactoryID,
+                bplistAttachmentIndex: writer.addAttachment(plist), childItems: [], frame: frame, identity: identity
+            )
+            return writer.addAttachment(DisplayListArchiveBuilder.encodeState(size: frame.size, rootItems: [item]))
+        }
+        let disabled = try addState(["action": ["lnAction": action], "isEnabled": false], identity: 1)
+        let other = try addState(["token": "other"], identity: 2)
+        let enabled = try addState(["action": ["lnAction": action], "isEnabled": true, "token": "kept"], identity: 3)
+        let duplicate = try addState(["token": "other"], identity: 4)
+        let auxiliary = try PropertyListSerialization.data(fromPropertyList: ["archiveVersion": 1], format: .binary, options: 0)
+        let metadata = ChronoArchiveMetadata(
+            stateAttachments: [other, disabled, enabled, duplicate, other], dataAttachment: writer.addAttachment(auxiliary)
+        )
+        writer.addAttachment(try JSONEncoder().encode(metadata), deduplicate: false)
+        let template = try #require(ChronoTemplateExtractor.extract(from: writer.finalize()))
+        #expect(template.appIntents.map(\.identifier) == [nil, identifier, identifier])
+
+        let document = ChronoFXPresets.interactivePressDeck().document
+        let report = try ChronoArchiveCompiler.compile(document: document, request: .matching(template: template))
+        #expect(report.interactiveHotspotCount == 4)
+        #expect(report.unmatchedAppIntentCount == 0)
+        let compiled = ChronoTemplateExtractor.extractAppIntents(from: report.archiveData)
+        #expect(compiled.map(\.identifier) == [identifier])
+        let plist = try #require(compiled.first?.factoryPlist)
+        let factories = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [[String: Any]]
+        #expect(factories?.first?["size"] as? [Double] == [153, 63])
+        let modifier = try #require(factories?.first?["modifier"] as? [String: Any])
+        #expect(modifier["isEnabled"] as? Bool == true)
+        #expect(modifier["token"] as? String == "kept")
+
+        let unknown = ChronoFXPresets.interactivePressDeck(intentIdentifier: "Unknown").document
+        let fallback = try ChronoArchiveCompiler.compile(document: unknown, request: .init(
+            targetSize: ChronoWidgetFamily.systemSmall.defaultPointSize, templateAppIntents: template.appIntents
+        ))
+        #expect(fallback.interactiveHotspotCount == 2)
+        #expect(fallback.unmatchedAppIntentCount == 1)
+        #expect(ChronoTemplateExtractor.extractAppIntents(from: fallback.archiveData).isEmpty)
+    }
+
+    @Test("Only meaningful scales create a pressed state")
+    func pressScaleValidation() {
+        var button = ChronoNode.LinkButtonNode(x: 0, y: 0, width: 100, label: "Press", url: "app://tap")
+        for scale in [0, -0.5, 1, Double.nan, .infinity] {
+            button.pressScale = scale
+            #expect(button.effectivePressScale == nil)
+        }
+    }
+
+    @Test("Press feedback preserves layer order and hit bounds")
+    func previewButtonPress() throws {
+        let button = ChronoNode.linkButton(.init(
+            x: 10, y: 10, width: 100, height: 40, label: "Press", url: "app://tap", pressScale: 0.8
+        ))
+        let footer = ChronoNode.text(.init(text: "Footer", x: 200, y: 140))
+        let overlay = ChronoNode.effectGroup(
+            x: 150, y: 10, width: 100, height: 40, offsetAnimation: .init(fromX: -140, toX: -140)
+        ) {
+            ChronoNode.roundedRect(.init(x: 0, y: 0, width: 100, height: 40, cornerRadius: 0, fill: "#FFFFFF"))
+        }
+        for sibling in [footer, overlay] {
+            let document = ChronoDocument(id: "preview", title: "Preview") {
+                button
+                sibling
+            }
+            func render(pressed: Bool) throws -> Data {
+                let preview = ChronoVectorRenderer.renderCompositePreview(
+                    document: document, canvasSize: CGSize(width: 338, height: 158), isDark: false,
+                    previewTime: 0, pressedHotspotIndex: pressed ? 0 : nil
+                )
+                #expect(preview.hotspots.first?.frame == CGRect(x: 10, y: 10, width: 100, height: 40))
+                return try #require(preview.image?.dataProvider?.data as Data?)
+            }
+            let normal = try render(pressed: false)
+            let pressed = try render(pressed: true)
+            #expect((normal == pressed) == (sibling == overlay))
         }
     }
 
@@ -211,10 +356,10 @@ struct ChronoArchiveKitTests {
 
     // MARK: - 4. End-to-End Presets, Swift DSL, JSON Round-Trip & Live Frame Motion
 
-    @Test("All 4 FX showcase presets compile valid archives across Small, Medium, and Large sizes")
+    @Test("All 5 FX showcase presets compile valid archives across Small, Medium, and Large sizes")
     func compileAllShowcasePresets() throws {
         let presets = ChronoFXPresets.allPresets()
-        #expect(presets.count == 4)
+        #expect(presets.count == 5)
 
         let sizes: [CGSize] = [
             ChronoWidgetFamily.systemSmall.defaultPointSize,
@@ -223,7 +368,9 @@ struct ChronoArchiveKitTests {
         ]
 
         for preset in presets {
-            #expect(ChronoVectorRenderer.hasAnimatedEffects(preset.document))
+            if preset.id != "fx-interactive-press" {
+                #expect(ChronoVectorRenderer.hasAnimatedEffects(preset.document))
+            }
 
             // Verify JSON Codable round-trip
             let json = try JSONEncoder().encode(preset.document)

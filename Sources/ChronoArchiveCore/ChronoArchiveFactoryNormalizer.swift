@@ -125,6 +125,14 @@ public enum ChronoArchiveFactoryNormalizer {
                     } else {
                         appendRawField(field, to: &enc)
                     }
+                case 5:
+                    // Item.Value.states { repeated 1: StateEntry { 1: StrongHash, 2: DisplayList } }
+                    if case .lengthDelimited(let statesBytes) = field.value,
+                       let rewritten = rewriteStatesWrapper(statesBytes, mapper: mapper) {
+                        enc.dataField(5, rewritten, omitEmpty: false)
+                    } else {
+                        appendRawField(field, to: &enc)
+                    }
                 default:
                     appendRawField(field, to: &enc)
                 }
@@ -222,6 +230,24 @@ public enum ChronoArchiveFactoryNormalizer {
                     }
                 default:
                     appendRawField(field, to: &enc)
+                }
+            }
+        }
+    }
+
+    private static func rewriteStatesWrapper(
+        _ statesData: Data,
+        mapper: (String, FactoryRole) -> String
+    ) -> Data? {
+        guard let fields = ChronoProtobufReader.decodeFields(from: statesData) else { return nil }
+        return ChronoProtobufEncoder.encode { encoder in
+            for field in fields {
+                // Both StateEntry and the root state store their DisplayList in field 2.
+                if field.tag == 1, case .lengthDelimited(let entry) = field.value,
+                   let rewritten = rewriteStateProtobuf(entry, mapper: mapper) {
+                    encoder.dataField(1, rewritten)
+                } else {
+                    appendRawField(field, to: &encoder)
                 }
             }
         }

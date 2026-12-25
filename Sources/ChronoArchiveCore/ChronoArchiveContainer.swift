@@ -13,6 +13,7 @@ public enum ChronoArchiveError: LocalizedError, Sendable, Equatable {
     case invalidAttachmentTable(count: Int, tableOffset: Int)
     case attachmentOutOfBounds(index: Int, offset: Int, size: Int)
     case invalidMetadataJSON(String)
+    case invalidPropertyList(String)
     case rasterizationFailed(String)
 
     public var errorDescription: String? {
@@ -29,6 +30,8 @@ public enum ChronoArchiveError: LocalizedError, Sendable, Equatable {
             return "Attachment #\(index) slice [\(offset)..<\(offset + size)] exceeds archive bounds."
         case .invalidMetadataJSON(let detail):
             return "Failed to decode trailing archive metadata JSON: \(detail)"
+        case .invalidPropertyList(let detail):
+            return "Invalid binary property list payload: \(detail)"
         case .rasterizationFailed(let detail):
             return "Failed to rasterize layer bitmap: \(detail)"
         }
@@ -45,6 +48,8 @@ public struct ChronoArchiveMetadata: Codable, Sendable, Equatable {
     public var dataAttachment: Int?
     public var archiveID: UUID
     public var deploymentVersion: Int?
+    public var linkedOnVersion: Int?
+    public var encodingStyle: Int?
     public var preferredBundleLanguage: String?
     public var preferredCompositionLanguage: Int?
 
@@ -55,6 +60,8 @@ public struct ChronoArchiveMetadata: Codable, Sendable, Equatable {
         dataAttachment: Int? = nil,
         archiveID: UUID = UUID(),
         deploymentVersion: Int? = 2,
+        linkedOnVersion: Int? = nil,
+        encodingStyle: Int? = nil,
         preferredBundleLanguage: String? = "en",
         preferredCompositionLanguage: Int? = 0
     ) {
@@ -64,6 +71,8 @@ public struct ChronoArchiveMetadata: Codable, Sendable, Equatable {
         self.dataAttachment = dataAttachment
         self.archiveID = archiveID
         self.deploymentVersion = deploymentVersion
+        self.linkedOnVersion = linkedOnVersion
+        self.encodingStyle = encodingStyle
         self.preferredBundleLanguage = preferredBundleLanguage
         self.preferredCompositionLanguage = preferredCompositionLanguage
     }
