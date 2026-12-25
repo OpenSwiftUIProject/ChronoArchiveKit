@@ -8,7 +8,9 @@ struct ChronoActiveFXWidget: Widget {
             kind: ExampleWidgetSlot.active.rawValue,
             displayName: "Chrono Active FX",
             description: "Displays the active 0xD1561A71 widget document compiled by ChronoArchiveKit."
-        )
+        ) {
+            ChronoIntentSeedButton(intent: IncrementChronoCounterIntent())
+        }
     }
 }
 
@@ -18,7 +20,9 @@ struct ChronoPinnedSlotWidget: Widget {
             kind: ExampleWidgetSlot.slot1.rawValue,
             displayName: "Chrono Pinned Slot",
             description: "Secondary Home Screen slot for side-by-side animated widget comparison."
-        )
+        ) {
+            ChronoIntentSeedButton(intent: IncrementChronoCounterIntent())
+        }
     }
 }
 

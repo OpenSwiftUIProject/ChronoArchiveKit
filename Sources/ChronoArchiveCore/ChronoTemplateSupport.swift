@@ -67,7 +67,33 @@ public struct ChronoEnvironmentPermutation: Sendable, Hashable, Equatable {
     }
 }
 
-// MARK: - ChronoExtractedTemplate
+// MARK: - ChronoExtractedAppIntent & ChronoExtractedTemplate
+
+/// An `ArchivableButtonAppIntentModifier` payload extracted from a template `.chrono-timeline` archive for reuse.
+public struct ChronoExtractedAppIntent: Sendable, Equatable {
+    public var identifier: String?
+    public var factoryID: String
+    public var factoryPlist: Data
+
+    public init(
+        identifier: String? = nil,
+        factoryID: String = ChronoTemplateExtractor.archivableButtonAppIntentFactoryID,
+        factoryPlist: Data
+    ) {
+        self.identifier = identifier
+        self.factoryID = factoryID
+        self.factoryPlist = factoryPlist
+    }
+
+    package var isEnabled: Bool {
+        modifier?["isEnabled"] as? Bool ?? true
+    }
+
+    fileprivate var modifier: NSDictionary? {
+        let factories = try? PropertyListSerialization.propertyList(from: factoryPlist, format: nil) as? [[String: Any]]
+        return factories?.first?["modifier"] as? NSDictionary
+    }
+}
 
 /// Metadata extracted from a system-generated template `.chrono-timeline` archive (such as a `Color.clear` shell widget).
 public struct ChronoExtractedTemplate: Sendable {
@@ -76,19 +102,25 @@ public struct ChronoExtractedTemplate: Sendable {
     public var widgetKind: String?
     public var auxiliaryPlist: Data
     public var environmentPermutations: [ChronoEnvironmentPermutation]
+    public var appIntents: [ChronoExtractedAppIntent]
+    public var archiveMetadata: ChronoArchiveMetadata?
 
     public init(
         size: CGSize,
         family: ChronoWidgetFamily,
         widgetKind: String?,
         auxiliaryPlist: Data,
-        environmentPermutations: [ChronoEnvironmentPermutation]
+        environmentPermutations: [ChronoEnvironmentPermutation],
+        appIntents: [ChronoExtractedAppIntent] = [],
+        archiveMetadata: ChronoArchiveMetadata? = nil
     ) {
         self.size = size
         self.family = family
         self.widgetKind = widgetKind
         self.auxiliaryPlist = auxiliaryPlist
         self.environmentPermutations = environmentPermutations
+        self.appIntents = appIntents
+        self.archiveMetadata = archiveMetadata
     }
 }
 
@@ -97,8 +129,11 @@ public struct ChronoExtractedTemplate: Sendable {
 /// Utilities for inspecting template `.chrono-timeline` archives, splicing `WidgetAuxiliaryMetadata` plists,
 /// and encoding binary plists for `SwiftUI.ArchivableLinkModifier` and `WidgetKit.WidgetURLModifier`.
 public enum ChronoTemplateExtractor {
-    /// Extracts target dimensions, `CHSWidget.kind`, environment permutation order, and the raw auxiliary plist
-    /// from an existing `.chrono-timeline` archive.
+    public static let archivableLinkFactoryID = "SwiftUI.ArchivableLinkModifier"
+    public static let archivableButtonAppIntentFactoryID = "SwiftUI.ArchivableButtonAppIntentModifier"
+
+    /// Extracts target dimensions, `CHSWidget.kind`, environment permutation order, auxiliary plist,
+    /// and any native `ArchivableButtonAppIntentModifier` payloads from an existing `.chrono-timeline` archive.
     public static func extract(from archiveData: Data) -> ChronoExtractedTemplate? {
         guard let reader = try? ChronoArchiveReader(data: archiveData),
               let meta = try? reader.decodeMetadata(),
@@ -129,8 +164,20 @@ public enum ChronoTemplateExtractor {
             family: detectedFamily,
             widgetKind: detectedKind,
             auxiliaryPlist: auxPlist,
-            environmentPermutations: permutations
+            environmentPermutations: permutations,
+            appIntents: extractAppIntents(from: reader, metadata: meta),
+            archiveMetadata: meta
         )
+    }
+
+    /// Extracts distinct `ArchivableButtonAppIntentModifier` payloads embedded in `archiveData` in declaration order.
+    public static func extractAppIntents(from archiveData: Data) -> [ChronoExtractedAppIntent] {
+        guard let reader = try? ChronoArchiveReader(data: archiveData),
+              let meta = try? reader.decodeMetadata()
+        else {
+            return []
+        }
+        return extractAppIntents(from: reader, metadata: meta)
     }
 
     /// Universally extracts the `CHSWidget.kind` string from either an unkeyed dictionary or an `NSKeyedArchiver` binary plist.
@@ -300,6 +347,22 @@ public enum ChronoTemplateExtractor {
         return try encoder.encode([factory])
     }
 
+    /// Re-targets an extracted `ArchivableFactory` binary plist (such as `SwiftUI.ArchivableButtonAppIntentModifier`)
+    /// to a new `identity` and `size` while preserving all `modifier` fields verbatim.
+    public static func retargetArchivableModifierPlist(
+        _ factoryPlist: Data,
+        identity: UInt32,
+        size: CGSize
+    ) throws -> Data {
+        guard var array = try PropertyListSerialization.propertyList(from: factoryPlist, format: nil) as? [[String: Any]],
+              !array.isEmpty else {
+            throw ChronoArchiveError.invalidPropertyList("Expected [ArchivableFactory] binary plist.")
+        }
+        array[0]["identity"] = ["value": identity]
+        array[0]["size"] = [Double(size.width), Double(size.height)]
+        return try PropertyListSerialization.data(fromPropertyList: array, format: .binary, options: 0)
+    }
+
     public static func buildAuxiliaryDataPlist(
         templateAuxiliaryPlist: Data?,
         baseDate: Date,
@@ -390,6 +453,98 @@ public enum ChronoTemplateExtractor {
         var modifier: Modifier
         var identity: EncodedIdentity
         var size: [Double]
+    }
+
+    private static func extractAppIntents(
+        from reader: ChronoArchiveReader,
+        metadata: ChronoArchiveMetadata
+    ) -> [ChronoExtractedAppIntent] {
+        var results: [ChronoExtractedAppIntent] = []
+        var visitedStates = Set<Int>()
+        var seenModifiers: [NSObject] = []
+
+        func collectIntent(from factory: Data) {
+            guard let identifier = messages(in: factory, at: 1).first,
+                  let factoryID = String(data: identifier, encoding: .utf8),
+                  factoryID.hasSuffix(".ArchivableButtonAppIntentModifier"),
+                  let attachment = messages(in: factory, at: 2).first,
+                  let plist = attachmentData(from: attachment, reader: reader),
+                  !plist.isEmpty
+            else { return }
+
+            var intent = ChronoExtractedAppIntent(factoryID: factoryID, factoryPlist: plist)
+            let modifier = intent.modifier
+            // Match the entire modifier, excluding the enclosing factory's identity and size.
+            let payload = (modifier as NSObject?) ?? (plist as NSData)
+            guard !seenModifiers.contains(payload) else { return }
+            seenModifiers.append(payload)
+            let action = modifier?["action"] as? [String: Any]
+            intent.identifier = (action?["lnAction"] as? Data).flatMap(extractLNActionIdentifier(from:))
+            results.append(intent)
+        }
+
+        func scanDisplayList(_ list: Data) {
+            for item in messages(in: list, at: 1) {
+                for effect in messages(in: item, at: 2) {
+                    for factory in messages(in: effect, at: 1, 12) {
+                        collectIntent(from: factory)
+                    }
+                    for child in messages(in: effect, at: 2) {
+                        scanDisplayList(child)
+                    }
+                }
+                for branch in messages(in: item, at: 5, 1, 2) {
+                    scanDisplayList(branch)
+                }
+            }
+        }
+
+        for index in metadata.stateAttachments where visitedStates.insert(index).inserted {
+            guard let state = try? reader.attachmentData(at: index) else { continue }
+            for list in messages(in: state, at: 2) {
+                scanDisplayList(list)
+            }
+        }
+        return results
+    }
+
+    private static func messages(in data: Data, at path: UInt64...) -> [Data] {
+        path.reduce([data]) { messages, tag in
+            messages.flatMap { message in
+                (ChronoProtobufReader.decodeFields(from: message) ?? []).compactMap { field -> Data? in
+                    guard field.tag == tag, case .lengthDelimited(let bytes) = field.value else { return nil }
+                    return bytes
+                }
+            }
+        }
+    }
+
+    private static func attachmentData(from data: Data, reader: ChronoArchiveReader) -> Data? {
+        for field in ChronoProtobufReader.decodeFields(from: data) ?? [] {
+            switch (field.tag, field.value) {
+            case (1, .varint(let index)):
+                guard let index = Int(exactly: index) else { return nil }
+                return try? reader.attachmentData(at: index)
+            case (2, .lengthDelimited(let bytes)):
+                return bytes
+            default:
+                continue
+            }
+        }
+        return nil
+    }
+
+    private static func extractLNActionIdentifier(from lnActionData: Data) -> String? {
+        guard let keyed = try? PropertyListSerialization.propertyList(from: lnActionData, options: [], format: nil) as? [String: Any],
+              let objects = keyed["$objects"] as? [Any],
+              let top = keyed["$top"] as? [String: Any],
+              let rootIdx = top["root"].flatMap(parseKeyedArchiverUID),
+              objects.indices.contains(rootIdx),
+              let rootObj = objects[rootIdx] as? [String: Any],
+              let idIdx = rootObj["identifier"].flatMap(parseKeyedArchiverUID),
+              objects.indices.contains(idIdx)
+        else { return nil }
+        return objects[idIdx] as? String
     }
 
     private static func shouldDrawBackground(renderSchemeDict: [String: Any]) -> Bool {

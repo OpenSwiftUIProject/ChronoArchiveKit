@@ -78,6 +78,22 @@ public enum ChronoVectorRenderer {
         isDark: Bool,
         previewTime: TimeInterval = 0
     ) -> (image: CGImage?, hotspots: [HotspotOverlay]) {
+        renderCompositePreview(
+            document: document,
+            canvasSize: canvasSize,
+            isDark: isDark,
+            previewTime: previewTime,
+            pressedHotspotIndex: nil
+        )
+    }
+
+    internal static func renderCompositePreview(
+        document: ChronoDocument,
+        canvasSize: CGSize,
+        isDark: Bool,
+        previewTime: TimeInterval,
+        pressedHotspotIndex: Int?
+    ) -> (image: CGImage?, hotspots: [HotspotOverlay]) {
         let entry = document.entries.first ?? ChronoTimelineEntry(nodes: [])
         let resolvedNodes = entry.resolvedNodes(
             for: canvasSize,
@@ -87,31 +103,6 @@ public enum ChronoVectorRenderer {
         )
 
         var hotspots: [HotspotOverlay] = []
-        func collectHotspots(_ nodes: [ChronoNode], offset: CGPoint) {
-            for node in nodes {
-                switch node {
-                case .linkButton(let btn):
-                    if let dest = URL(string: btn.url) {
-                        hotspots.append(HotspotOverlay(
-                            frame: CGRect(
-                                x: offset.x + btn.x,
-                                y: offset.y + btn.y,
-                                width: max(1, btn.width),
-                                height: max(1, btn.height)
-                            ),
-                            url: dest,
-                            label: btn.label
-                        ))
-                    }
-                case .effectGroup(let g):
-                    collectHotspots(g.children, offset: CGPoint(x: offset.x + g.x, y: offset.y + g.y))
-                default:
-                    break
-                }
-            }
-        }
-        collectHotspots(resolvedNodes, offset: .zero)
-
         let image = try? makeRetinaCGImage(size: canvasSize, scale: renderScale) { cg in
             let fullRect = CGRect(origin: .zero, size: canvasSize)
             if let background = document.background, !background.colors.isEmpty {
@@ -123,8 +114,17 @@ public enum ChronoVectorRenderer {
                 cg.setFillColor(fallback)
                 cg.fill(fullRect)
             }
+            // Record each button before its press transform so its hit area stays fixed.
+            let deviceToCanvas = cg.ctm.inverted()
+            func registerHotspot(_ button: ChronoNode.LinkButtonNode, bounds: CGRect) -> Bool {
+                guard let url = URL(string: button.url) else { return false }
+                let frame = bounds.applying(cg.ctm.concatenating(deviceToCanvas))
+                let index = hotspots.count
+                hotspots.append(HotspotOverlay(frame: frame, url: url, label: button.label))
+                return index == pressedHotspotIndex
+            }
             for node in resolvedNodes {
-                drawNode(node, isDark: isDark, previewTime: previewTime, cg: cg)
+                drawNode(node, isDark: isDark, previewTime: previewTime, cg: cg, registerHotspot: registerHotspot)
             }
         }.image
 
@@ -167,20 +167,33 @@ public enum ChronoVectorRenderer {
         )
     }
 
-    public static func renderButtonLayer(
+    internal static func renderButtonVisualLayer(
         _ btn: ChronoNode.LinkButtonNode,
         isDark: Bool
-    ) throws -> RenderedInteractiveButton? {
+    ) throws -> RenderedLayer {
         let localSize = CGSize(width: max(1, btn.width), height: max(1, btn.height))
         let btnPNG = try recordRetinaPNG(size: localSize, scale: renderScale) { cg in
             drawLinkButtonVisual(btn, localSize: localSize, isDark: isDark, cg: cg)
         }
-        guard let destination = URL(string: btn.url) else { return nil }
-        return RenderedInteractiveButton(
+        return RenderedLayer(
             pngData: btnPNG.data,
             pixelSize: btnPNG.pixelSize,
             scale: renderScale,
-            frame: CGRect(x: btn.x, y: btn.y, width: localSize.width, height: localSize.height),
+            frame: CGRect(x: btn.x, y: btn.y, width: localSize.width, height: localSize.height)
+        )
+    }
+
+    public static func renderButtonLayer(
+        _ btn: ChronoNode.LinkButtonNode,
+        isDark: Bool
+    ) throws -> RenderedInteractiveButton? {
+        let visual = try renderButtonVisualLayer(btn, isDark: isDark)
+        guard let destination = URL(string: btn.url) else { return nil }
+        return RenderedInteractiveButton(
+            pngData: visual.pngData,
+            pixelSize: visual.pixelSize,
+            scale: visual.scale,
+            frame: visual.frame,
             url: destination,
             label: btn.label
         )
@@ -338,7 +351,13 @@ public enum ChronoVectorRenderer {
         return frac
     }
 
-    private static func drawNode(_ node: ChronoNode, isDark: Bool, previewTime: TimeInterval, cg: CGContext) {
+    private static func drawNode(
+        _ node: ChronoNode,
+        isDark: Bool,
+        previewTime: TimeInterval,
+        cg: CGContext,
+        registerHotspot: ((ChronoNode.LinkButtonNode, CGRect) -> Bool)? = nil
+    ) {
         switch node {
         case .roundedRect(let n):
             let rect = CGRect(x: n.x, y: n.y, width: n.width, height: n.height)
@@ -430,7 +449,13 @@ public enum ChronoVectorRenderer {
         case .linkButton(let btn):
             cg.saveGState()
             cg.translateBy(x: CGFloat(btn.x), y: CGFloat(btn.y))
-            drawLinkButtonVisual(btn, localSize: CGSize(width: max(1, btn.width), height: max(1, btn.height)), isDark: isDark, cg: cg)
+            let bounds = CGRect(x: 0, y: 0, width: max(1, btn.width), height: max(1, btn.height))
+            if registerHotspot?(btn, bounds) == true, let scale = btn.effectivePressScale {
+                cg.translateBy(x: bounds.midX, y: bounds.midY)
+                cg.scaleBy(x: scale, y: scale)
+                cg.translateBy(x: -bounds.midX, y: -bounds.midY)
+            }
+            drawLinkButtonVisual(btn, localSize: bounds.size, isDark: isDark, cg: cg)
             cg.restoreGState()
 
         case .backdropGlass(let glass):
@@ -494,7 +519,7 @@ public enum ChronoVectorRenderer {
             }
 
             for child in g.children {
-                drawNode(child, isDark: isDark, previewTime: previewTime, cg: cg)
+                drawNode(child, isDark: isDark, previewTime: previewTime, cg: cg, registerHotspot: registerHotspot)
             }
             cg.restoreGState()
         }

@@ -552,7 +552,8 @@ public enum ChronoNode: Sendable, Equatable {
         }
     }
 
-    /// Interactive tap button compiled to a dedicated `SwiftUI.ArchivableLinkModifier` coordinate hotspot.
+    /// Interactive button compiled to `SwiftUI.ArchivableLinkModifier` (or `SwiftUI.ArchivableButtonAppIntentModifier`
+    /// when `appIntent` matches a template intent), optionally emitting dual-state `Item.states` press scaling via `pressScale`.
     public struct LinkButtonNode: Codable, Sendable, Equatable {
         public var x: Double
         public var y: Double
@@ -566,6 +567,8 @@ public enum ChronoNode: Sendable, Equatable {
         public var foreground: ChronoColor
         public var borderColor: ChronoColor?
         public var url: String
+        public var pressScale: Double?
+        public var appIntent: String?
 
         public init(
             x: Double,
@@ -579,7 +582,9 @@ public enum ChronoNode: Sendable, Equatable {
             background: ChronoColor = .solid("#0F172A"),
             foreground: ChronoColor = .solid("#FFFFFF"),
             borderColor: ChronoColor? = nil,
-            url: String
+            url: String,
+            pressScale: Double? = nil,
+            appIntent: String? = nil
         ) {
             self.x = x
             self.y = y
@@ -593,10 +598,13 @@ public enum ChronoNode: Sendable, Equatable {
             self.foreground = foreground
             self.borderColor = borderColor
             self.url = url
+            self.pressScale = pressScale
+            self.appIntent = appIntent
         }
 
         private enum CodingKeys: String, CodingKey {
             case x, y, width, height, cornerRadius, label, icon, fontSize, background, foreground, borderColor, url
+            case pressScale, appIntent
         }
 
         public init(from decoder: any Decoder) throws {
@@ -613,6 +621,16 @@ public enum ChronoNode: Sendable, Equatable {
             foreground = (try? c.decode(ChronoColor.self, forKey: .foreground)) ?? .solid("#FFFFFF")
             borderColor = try? c.decodeIfPresent(ChronoColor.self, forKey: .borderColor)
             url = (try? c.decode(String.self, forKey: .url)) ?? "chronoarchive://action"
+            pressScale = try? c.decodeIfPresent(Double.self, forKey: .pressScale)
+            appIntent = try? c.decodeIfPresent(String.self, forKey: .appIntent)
+        }
+
+        /// Returns a sanitized press scale when finite, strictly positive, and materially different from `1.0`.
+        public var effectivePressScale: Double? {
+            guard let pressScale, pressScale.isFinite, pressScale > 0, abs(pressScale - 1.0) > 0.0001 else {
+                return nil
+            }
+            return pressScale
         }
     }
 

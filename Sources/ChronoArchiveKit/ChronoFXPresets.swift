@@ -27,11 +27,58 @@ public enum ChronoFXPresets {
 
     public static func allPresets(urlScheme: String = "chronoarchive") -> [Preset] {
         [
+            interactivePressDeck(urlScheme: urlScheme),
             vinylSpinAndAura(urlScheme: urlScheme),
             liquidMetaball(urlScheme: urlScheme),
             backdropGlassAndVariableBlur(urlScheme: urlScheme),
             holographic3DPerspective(urlScheme: urlScheme),
         ]
+    }
+
+    public static func interactivePressDeck(
+        urlScheme: String = "chronoarchive",
+        intentIdentifier: String = "IncrementChronoCounterIntent"
+    ) -> Preset {
+        let id = "fx-interactive-press"
+        let openURL = "\(urlScheme)://open?widgetId=\(id)"
+        func button(
+            _ label: String, x: Double, y: Double, color: ChronoColor, link: String? = nil,
+            scale: Double? = 0.98, small: Bool = false
+        ) -> ChronoNode {
+            .linkButton(.init(
+                x: x, y: y, width: small ? 134 : 153, height: 63, cornerRadius: 18,
+                label: label, icon: .play, fontSize: small ? 14 : 15, background: color,
+                url: link.map { "\(openURL)&button=\($0)" } ?? "\(urlScheme)://mutate?widgetId=\(id)&key=count&delta=1",
+                pressScale: scale, appIntent: link == nil ? intentIdentifier : nil
+            ))
+        }
+
+        let document = ChronoDocument(
+            id: id, title: "Interactive Press & App Intent",
+            subtitle: "Medium 4 Buttons / Small 2 Buttons · Item.states + AppIntent",
+            defaultURL: openURL,
+            background: ChronoGradient(colors: ["#0B0D12", "#12151E"]),
+            variables: ["count": 0]
+        ) {
+            ChronoTimelineEntry(
+                medium: {
+                    button("Static Link", x: 12, y: 12, color: "#1285F3", link: "static", scale: nil)
+                    button("Link 98%", x: 173, y: 12, color: "#3853C7", link: "link98")
+                    button("Intent 98% · {{count}}", x: 12, y: 83, color: "#EB455F")
+                    button("Link 90%", x: 173, y: 83, color: "#199E64", link: "link90", scale: 0.90)
+                },
+                small: {
+                    button("Link 98%", x: 12, y: 12, color: "#3853C7", link: "link98", small: true)
+                    button("Intent · {{count}}", x: 12, y: 83, color: "#EB455F", small: true)
+                }
+            )
+        }
+        return Preset(
+            badge: "Item.states Tag 5",
+            operatorSummary: "Item.states + Scale(0.98/0.90) + AppIntent",
+            summary: "Compare link press scales and increment the counter with an App Intent.",
+            document: document
+        )
     }
 
     // MARK: 1. Continuous 60fps Vinyl Spin & Breathing Aura
