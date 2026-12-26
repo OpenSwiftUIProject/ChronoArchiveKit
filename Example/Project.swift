@@ -28,6 +28,7 @@ let project = Project(
             deploymentTargets: .iOS("18.0"),
             infoPlist: .extendingDefault(with: [
                 "CFBundleDisplayName": "ChronoArchive",
+                "NSSupportsLiveActivities": true,
                 "UILaunchScreen": [:],
                 "CFBundleURLTypes": [
                     [

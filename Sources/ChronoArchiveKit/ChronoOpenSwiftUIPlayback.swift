@@ -154,6 +154,32 @@ public struct ChronoOpenSwiftUIPreviewView: SwiftUI.NSViewRepresentable {
         )
     }
 
+    public init(
+        document: ChronoDocument,
+        liveActivitySurface: ChronoLiveActivitySurface,
+        isDarkAppearance: Bool = true
+    ) throws {
+        let archivedFamily = (liveActivitySurface == .supplementalSmall) ? 0 : 1
+        let needsIsland = liveActivitySurface.isDynamicIsland
+        let report = try ChronoArchiveCompiler.compileLiveActivity(
+            document: document,
+            request: .init(archivedFamily: archivedFamily, hasDynamicIsland: needsIsland)
+        )
+        let stateIdx: Int
+        if let slot = liveActivitySurface.jindoSlotIndex {
+            stateIdx = 2 + slot
+        } else {
+            stateIdx = (isDarkAppearance && report.stateCount > 1) ? 1 : 0
+        }
+        let effectiveDark = liveActivitySurface.isDynamicIsland ? true : isDarkAppearance
+        self.init(
+            archiveData: report.archiveData,
+            stateIndex: stateIdx,
+            targetSize: report.surfaceSizes[liveActivitySurface],
+            isDarkAppearance: effectiveDark
+        )
+    }
+
     public func makeNSView(context: Context) -> NSView {
         let container = LiveOpenSwiftUIHostNSView()
         container.apply(
@@ -278,6 +304,32 @@ public struct ChronoOpenSwiftUIPreviewView: SwiftUI.UIViewRepresentable {
             stateIndex: isDarkAppearance && report.stateCount > 1 ? 1 : 0,
             targetSize: family.defaultPointSize,
             isDarkAppearance: isDarkAppearance
+        )
+    }
+
+    public init(
+        document: ChronoDocument,
+        liveActivitySurface: ChronoLiveActivitySurface,
+        isDarkAppearance: Bool = true
+    ) throws {
+        let archivedFamily = (liveActivitySurface == .supplementalSmall) ? 0 : 1
+        let needsIsland = liveActivitySurface.isDynamicIsland
+        let report = try ChronoArchiveCompiler.compileLiveActivity(
+            document: document,
+            request: .init(archivedFamily: archivedFamily, hasDynamicIsland: needsIsland)
+        )
+        let stateIdx: Int
+        if let slot = liveActivitySurface.jindoSlotIndex {
+            stateIdx = 2 + slot
+        } else {
+            stateIdx = (isDarkAppearance && report.stateCount > 1) ? 1 : 0
+        }
+        let effectiveDark = liveActivitySurface.isDynamicIsland ? true : isDarkAppearance
+        self.init(
+            archiveData: report.archiveData,
+            stateIndex: stateIdx,
+            targetSize: report.surfaceSizes[liveActivitySurface],
+            isDarkAppearance: effectiveDark
         )
     }
 

@@ -3,10 +3,11 @@ import SwiftUI
 
 // MARK: - ChronoPreviewView
 
-/// Cross-platform SwiftUI live widget preview supporting automatic animation playback and interactive hotspot testing.
+/// Cross-platform SwiftUI live widget & Live Activity preview supporting automatic animation playback and interactive hotspot testing.
 public struct ChronoPreviewView: View {
     public var document: ChronoDocument
     public var family: ChronoWidgetFamily
+    public var liveActivitySurface: ChronoLiveActivitySurface?
     public var cornerRadius: CGFloat
     public var colorSchemeOverride: ColorScheme?
     public var minimumAnimationInterval: TimeInterval
@@ -26,19 +27,42 @@ public struct ChronoPreviewView: View {
     ) {
         self.document = document
         self.family = family
+        self.liveActivitySurface = nil
         self.cornerRadius = cornerRadius
         self.colorSchemeOverride = colorSchemeOverride
         self.minimumAnimationInterval = minimumAnimationInterval
         self.onTapHotspot = onTapHotspot
     }
 
+    /// Previews a specific Live Activity surface (`.lockScreenBanner`, `.dynamicIslandExpanded`, `.dynamicIslandCompactLeading`, etc.).
+    public init(
+        document: ChronoDocument,
+        liveActivitySurface: ChronoLiveActivitySurface,
+        cornerRadius: CGFloat? = nil,
+        colorSchemeOverride: ColorScheme? = nil,
+        minimumAnimationInterval: TimeInterval = 1.0 / 24.0,
+        onTapHotspot: ((URL) -> Void)? = nil
+    ) {
+        self.document = document
+        self.family = .systemMedium
+        self.liveActivitySurface = liveActivitySurface
+        self.cornerRadius = cornerRadius ?? CGFloat(liveActivitySurface.defaultCornerRadius)
+        self.colorSchemeOverride = colorSchemeOverride
+        self.minimumAnimationInterval = minimumAnimationInterval
+        self.onTapHotspot = onTapHotspot
+    }
+
     private var effectiveDark: Bool {
-        (colorSchemeOverride ?? environmentColorScheme) == .dark
+        if liveActivitySurface?.isDynamicIsland == true {
+            return true
+        }
+        return (colorSchemeOverride ?? environmentColorScheme) == .dark
     }
 
     public var body: some View {
-        let targetPt = family.defaultPointSize
+        let targetPt = liveActivitySurface.map { document.preferredPointSize(for: $0) } ?? family.defaultPointSize
         let isAnimated = ChronoVectorRenderer.hasAnimatedEffects(document)
+        let isIsland = liveActivitySurface?.isDynamicIsland == true
 
         Group {
             if isAnimated {
@@ -53,22 +77,50 @@ public struct ChronoPreviewView: View {
             }
         }
         .aspectRatio(targetPt.width / max(1, targetPt.height), contentMode: .fit)
+        .background(isIsland ? Color.black : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay {
+            if liveActivitySurface == .dynamicIslandExpanded {
+                GeometryReader { geo in
+                    let sx = geo.size.width / max(1, targetPt.width)
+                    let sy = geo.size.height / max(1, targetPt.height)
+                    Capsule()
+                        .fill(Color(white: 0.08))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                        .frame(width: 118 * sx, height: 32 * sy)
+                        .position(x: geo.size.width * 0.5, y: 27 * sy)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                .strokeBorder(isIsland ? Color.white.opacity(0.18) : Color.primary.opacity(0.10), lineWidth: 1)
         )
     }
 
     @ViewBuilder
     private func canvasBody(targetPt: CGSize, previewTime: TimeInterval) -> some View {
-        let rendered = ChronoVectorRenderer.renderCompositePreview(
-            document: document,
-            canvasSize: targetPt,
-            isDark: effectiveDark,
-            previewTime: previewTime,
-            pressedHotspotIndex: reduceMotion ? nil : pressedHotspotIndex
-        )
+        let rendered: (image: CGImage?, hotspots: [ChronoVectorRenderer.HotspotOverlay]) = {
+            if let surface = liveActivitySurface {
+                let res = ChronoVectorRenderer.renderLiveActivityPreview(
+                    document: document,
+                    surface: surface,
+                    targetSize: targetPt,
+                    isDark: effectiveDark,
+                    previewTime: previewTime,
+                    pressedHotspotIndex: reduceMotion ? nil : pressedHotspotIndex
+                )
+                return (res.image, res.hotspots)
+            }
+            return ChronoVectorRenderer.renderCompositePreview(
+                document: document,
+                canvasSize: targetPt,
+                isDark: effectiveDark,
+                previewTime: previewTime,
+                pressedHotspotIndex: reduceMotion ? nil : pressedHotspotIndex
+            )
+        }()
 
         GeometryReader { geo in
             let sx = geo.size.width / max(1, targetPt.width)
@@ -123,6 +175,77 @@ public struct ChronoPreviewView: View {
                 .onDisappear {
                     if pressedIndex == index { pressedIndex = nil }
                 }
+        }
+    }
+}
+
+// MARK: - ChronoDynamicIslandCompactPreviewView
+
+/// Composite Dynamic Island preview combining `[Compact Leading] + [TrueDepth Cutout] + [Compact Trailing]`
+/// alongside the detached `[Minimal]` indicator at 1:1 point scale.
+public struct ChronoDynamicIslandCompactPreviewView: View {
+    public var document: ChronoDocument
+    public var showsMinimal: Bool
+    public var minimumAnimationInterval: TimeInterval
+
+    public init(
+        document: ChronoDocument,
+        showsMinimal: Bool = true,
+        minimumAnimationInterval: TimeInterval = 1.0 / 24.0
+    ) {
+        self.document = document
+        self.showsMinimal = showsMinimal
+        self.minimumAnimationInterval = minimumAnimationInterval
+    }
+
+    public var body: some View {
+        let leadingSize = document.preferredPointSize(for: .dynamicIslandCompactLeading)
+        let trailingSize = document.preferredPointSize(for: .dynamicIslandCompactTrailing)
+        let minimalSize = document.preferredPointSize(for: .dynamicIslandMinimal)
+
+        HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                ChronoPreviewView(
+                    document: document,
+                    liveActivitySurface: .dynamicIslandCompactLeading,
+                    minimumAnimationInterval: minimumAnimationInterval
+                )
+                .frame(width: leadingSize.width, height: leadingSize.height)
+
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(Color(white: 0.11))
+                        .frame(width: 10, height: 10)
+                    Circle()
+                        .fill(Color(red: 0.08, green: 0.11, blue: 0.22))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                        .frame(width: 12, height: 12)
+                }
+                .padding(.horizontal, 16)
+
+                ChronoPreviewView(
+                    document: document,
+                    liveActivitySurface: .dynamicIslandCompactTrailing,
+                    minimumAnimationInterval: minimumAnimationInterval
+                )
+                .frame(width: trailingSize.width, height: trailingSize.height)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Color.black, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+
+            if showsMinimal {
+                ChronoPreviewView(
+                    document: document,
+                    liveActivitySurface: .dynamicIslandMinimal,
+                    minimumAnimationInterval: minimumAnimationInterval
+                )
+                .frame(width: minimalSize.width, height: minimalSize.height)
+                .padding(3)
+                .background(Color.black, in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.75))
+            }
         }
     }
 }

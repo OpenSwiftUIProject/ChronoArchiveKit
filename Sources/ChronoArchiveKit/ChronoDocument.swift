@@ -682,6 +682,10 @@ public enum ChronoNode: Sendable, Equatable {
     public struct ScaleAnimSpec: Codable, Sendable, Equatable {
         public var fromScale: Double
         public var toScale: Double
+        public var fromScaleX: Double?
+        public var fromScaleY: Double?
+        public var toScaleX: Double?
+        public var toScaleY: Double?
         public var anchorX: Double
         public var anchorY: Double
         public var duration: Double
@@ -689,6 +693,11 @@ public enum ChronoNode: Sendable, Equatable {
         public var autoreverses: Bool
         public var repeatForever: Bool
         public var delay: Double
+
+        public var resolvedFromScaleX: Double { fromScaleX ?? fromScale }
+        public var resolvedFromScaleY: Double { fromScaleY ?? fromScale }
+        public var resolvedToScaleX: Double { toScaleX ?? toScale }
+        public var resolvedToScaleY: Double { toScaleY ?? toScale }
 
         public init(
             fromScale: Double = 0.92,
@@ -703,6 +712,10 @@ public enum ChronoNode: Sendable, Equatable {
         ) {
             self.fromScale = fromScale
             self.toScale = toScale
+            self.fromScaleX = nil
+            self.fromScaleY = nil
+            self.toScaleX = nil
+            self.toScaleY = nil
             self.anchorX = anchorX
             self.anchorY = anchorY
             self.duration = duration
@@ -710,6 +723,58 @@ public enum ChronoNode: Sendable, Equatable {
             self.autoreverses = autoreverses
             self.repeatForever = repeatForever
             self.delay = delay
+        }
+
+        public init(
+            fromScaleX: Double,
+            fromScaleY: Double,
+            toScaleX: Double,
+            toScaleY: Double,
+            anchorX: Double = 0.5,
+            anchorY: Double = 0.5,
+            duration: Double = 1.8,
+            easeInOut: Bool = true,
+            autoreverses: Bool = true,
+            repeatForever: Bool = true,
+            delay: Double = 0
+        ) {
+            self.fromScale = (fromScaleX + fromScaleY) * 0.5
+            self.toScale = (toScaleX + toScaleY) * 0.5
+            self.fromScaleX = fromScaleX
+            self.fromScaleY = fromScaleY
+            self.toScaleX = toScaleX
+            self.toScaleY = toScaleY
+            self.anchorX = anchorX
+            self.anchorY = anchorY
+            self.duration = duration
+            self.easeInOut = easeInOut
+            self.autoreverses = autoreverses
+            self.repeatForever = repeatForever
+            self.delay = delay
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case fromScale, toScale, fromScaleX, fromScaleY, toScaleX, toScaleY
+            case anchorX, anchorY, duration, easeInOut, autoreverses, repeatForever, delay
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            fromScaleX = try? c.decodeIfPresent(Double.self, forKey: .fromScaleX)
+            fromScaleY = try? c.decodeIfPresent(Double.self, forKey: .fromScaleY)
+            toScaleX = try? c.decodeIfPresent(Double.self, forKey: .toScaleX)
+            toScaleY = try? c.decodeIfPresent(Double.self, forKey: .toScaleY)
+            fromScale = (try? c.decodeIfPresent(Double.self, forKey: .fromScale))
+                ?? ((fromScaleX ?? 0.92) + (fromScaleY ?? 0.92)) * 0.5
+            toScale = (try? c.decodeIfPresent(Double.self, forKey: .toScale))
+                ?? ((toScaleX ?? 1.08) + (toScaleY ?? 1.08)) * 0.5
+            anchorX = (try? c.decodeIfPresent(Double.self, forKey: .anchorX)) ?? 0.5
+            anchorY = (try? c.decodeIfPresent(Double.self, forKey: .anchorY)) ?? 0.5
+            duration = (try? c.decodeIfPresent(Double.self, forKey: .duration)) ?? 1.8
+            easeInOut = (try? c.decodeIfPresent(Bool.self, forKey: .easeInOut)) ?? true
+            autoreverses = (try? c.decodeIfPresent(Bool.self, forKey: .autoreverses)) ?? true
+            repeatForever = (try? c.decodeIfPresent(Bool.self, forKey: .repeatForever)) ?? true
+            delay = (try? c.decodeIfPresent(Double.self, forKey: .delay)) ?? 0
         }
 
         public var coreAnimationSpec: ChronoAnimationSpec {
@@ -1013,6 +1078,44 @@ public enum ChronoNode: Sendable, Equatable {
         }
     }
 
+    public func translated(dx: Double, dy: Double) -> ChronoNode {
+        switch self {
+        case .roundedRect(var n):
+            n.x += dx; n.y += dy
+            return .roundedRect(n)
+        case .circle(var n):
+            n.cx += dx; n.cy += dy
+            return .circle(n)
+        case .text(var n):
+            n.x += dx; n.y += dy
+            return .text(n)
+        case .badge(var n):
+            n.x += dx; n.y += dy
+            return .badge(n)
+        case .progressBar(var n):
+            n.x += dx; n.y += dy
+            return .progressBar(n)
+        case .ringGauge(var n):
+            n.cx += dx; n.cy += dy
+            return .ringGauge(n)
+        case .sparkline(var n):
+            n.x += dx; n.y += dy
+            return .sparkline(n)
+        case .airmailStripe(var n):
+            n.x += dx; n.y += dy
+            return .airmailStripe(n)
+        case .linkButton(var n):
+            n.x += dx; n.y += dy
+            return .linkButton(n)
+        case .effectGroup(var n):
+            n.x += dx; n.y += dy
+            return .effectGroup(n)
+        case .backdropGlass(var n):
+            n.x += dx; n.y += dy
+            return .backdropGlass(n)
+        }
+    }
+
     public func resolvingVariables(_ vars: [String: Int], widgetID: String) -> ChronoNode {
         func sub(_ raw: String) -> String {
             var out = raw.replacingOccurrences(of: "{{id}}", with: widgetID)
@@ -1132,6 +1235,126 @@ extension ChronoNode: Codable {
     }
 }
 
+// MARK: - Live Activity Multi-Surface Specification
+
+/// Node layout and optional custom point dimensions for a single Live Activity presentation surface.
+public struct ChronoLiveActivitySurfaceSpec: Codable, Sendable, Equatable {
+    public var width: Double?
+    public var height: Double?
+    public var background: ChronoGradient?
+    public var nodes: [ChronoNode]
+
+    public init(
+        width: Double? = nil,
+        height: Double? = nil,
+        background: ChronoGradient? = nil,
+        nodes: [ChronoNode]
+    ) {
+        self.width = width
+        self.height = height
+        self.background = background
+        self.nodes = nodes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case width, height, designWidth, designHeight, background, nodes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        width = (try? c.decodeIfPresent(Double.self, forKey: .width))
+            ?? (try? c.decodeIfPresent(Double.self, forKey: .designWidth))
+        height = (try? c.decodeIfPresent(Double.self, forKey: .height))
+            ?? (try? c.decodeIfPresent(Double.self, forKey: .designHeight))
+        background = try? c.decodeIfPresent(ChronoGradient.self, forKey: .background)
+        nodes = (try? c.decode([ChronoNode].self, forKey: .nodes)) ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(width, forKey: .width)
+        try c.encodeIfPresent(height, forKey: .height)
+        try c.encodeIfPresent(background, forKey: .background)
+        try c.encode(nodes, forKey: .nodes)
+    }
+}
+
+/// Optional multi-surface Lock Screen Banner, Smart Stack, and Dynamic Island specification attached to a `ChronoDocument`.
+public struct ChronoLiveActivitySpec: Codable, Sendable, Equatable {
+    public var activityURL: String?
+    public var keyColor: ChronoColor?
+    public var banner: ChronoLiveActivitySurfaceSpec?
+    public var expanded: ChronoLiveActivitySurfaceSpec?
+    public var compactLeading: ChronoLiveActivitySurfaceSpec?
+    public var compactTrailing: ChronoLiveActivitySurfaceSpec?
+    public var minimal: ChronoLiveActivitySurfaceSpec?
+    public var small: ChronoLiveActivitySurfaceSpec?
+
+    public init(
+        activityURL: String? = nil,
+        keyColor: ChronoColor? = nil,
+        banner: ChronoLiveActivitySurfaceSpec? = nil,
+        expanded: ChronoLiveActivitySurfaceSpec? = nil,
+        compactLeading: ChronoLiveActivitySurfaceSpec? = nil,
+        compactTrailing: ChronoLiveActivitySurfaceSpec? = nil,
+        minimal: ChronoLiveActivitySurfaceSpec? = nil,
+        small: ChronoLiveActivitySurfaceSpec? = nil
+    ) {
+        self.activityURL = activityURL
+        self.keyColor = keyColor
+        self.banner = banner
+        self.expanded = expanded
+        self.compactLeading = compactLeading
+        self.compactTrailing = compactTrailing
+        self.minimal = minimal
+        self.small = small
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case activityURL, keyColor
+        case banner, lockScreen
+        case expanded, compactLeading, compactTrailing, minimal
+        case small, supplementalSmall
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        activityURL = try? c.decodeIfPresent(String.self, forKey: .activityURL)
+        keyColor = try? c.decodeIfPresent(ChronoColor.self, forKey: .keyColor)
+        banner = (try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .banner))
+            ?? (try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .lockScreen))
+        expanded = try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .expanded)
+        compactLeading = try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .compactLeading)
+        compactTrailing = try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .compactTrailing)
+        minimal = try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .minimal)
+        small = (try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .small))
+            ?? (try? c.decodeIfPresent(ChronoLiveActivitySurfaceSpec.self, forKey: .supplementalSmall))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(activityURL, forKey: .activityURL)
+        try c.encodeIfPresent(keyColor, forKey: .keyColor)
+        try c.encodeIfPresent(banner, forKey: .banner)
+        try c.encodeIfPresent(expanded, forKey: .expanded)
+        try c.encodeIfPresent(compactLeading, forKey: .compactLeading)
+        try c.encodeIfPresent(compactTrailing, forKey: .compactTrailing)
+        try c.encodeIfPresent(minimal, forKey: .minimal)
+        try c.encodeIfPresent(small, forKey: .small)
+    }
+
+    public func spec(for surface: ChronoLiveActivitySurface) -> ChronoLiveActivitySurfaceSpec? {
+        switch surface {
+        case .lockScreenBanner: return banner
+        case .supplementalSmall: return small
+        case .dynamicIslandExpanded: return expanded
+        case .dynamicIslandCompactLeading: return compactLeading
+        case .dynamicIslandCompactTrailing: return compactTrailing
+        case .dynamicIslandMinimal: return minimal
+        }
+    }
+}
+
 // MARK: - ChronoTimelineEntry & ChronoDocument
 
 /// A single timeline frame within a `ChronoDocument`, optionally providing size-specialized `smallNodes` and `largeNodes`.
@@ -1213,6 +1436,7 @@ public struct ChronoDocument: Codable, Sendable, Equatable, Identifiable {
     public var background: ChronoGradient?
     public var variables: [String: Int]
     public var entries: [ChronoTimelineEntry]
+    public var liveActivity: ChronoLiveActivitySpec?
 
     public init(
         schemaVersion: Int = 1,
@@ -1225,7 +1449,8 @@ public struct ChronoDocument: Codable, Sendable, Equatable, Identifiable {
         designHeight: Double = 158,
         background: ChronoGradient? = nil,
         variables: [String: Int] = [:],
-        entries: [ChronoTimelineEntry]
+        entries: [ChronoTimelineEntry],
+        liveActivity: ChronoLiveActivitySpec? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -1238,11 +1463,12 @@ public struct ChronoDocument: Codable, Sendable, Equatable, Identifiable {
         self.background = background
         self.variables = variables
         self.entries = entries
+        self.liveActivity = liveActivity
     }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, subtitle, defaultURL, reloadIntervalSeconds
-        case designWidth, designHeight, background, variables, entries
+        case designWidth, designHeight, background, variables, entries, liveActivity
         case nodes, smallNodes, largeNodes
     }
 
@@ -1258,6 +1484,7 @@ public struct ChronoDocument: Codable, Sendable, Equatable, Identifiable {
         designHeight = (try? c.decodeIfPresent(Double.self, forKey: .designHeight)) ?? 158
         background = try? c.decodeIfPresent(ChronoGradient.self, forKey: .background)
         variables = (try? c.decodeIfPresent([String: Int].self, forKey: .variables)) ?? [:]
+        liveActivity = try? c.decodeIfPresent(ChronoLiveActivitySpec.self, forKey: .liveActivity)
 
         if let decodedEntries = try? c.decode([ChronoTimelineEntry].self, forKey: .entries), !decodedEntries.isEmpty {
             entries = decodedEntries
@@ -1290,9 +1517,119 @@ public struct ChronoDocument: Codable, Sendable, Equatable, Identifiable {
         try c.encodeIfPresent(background, forKey: .background)
         try c.encode(variables, forKey: .variables)
         try c.encode(entries, forKey: .entries)
+        try c.encodeIfPresent(liveActivity, forKey: .liveActivity)
     }
 
     public var defaultDesignSize: CGSize {
         CGSize(width: designWidth, height: designHeight)
+    }
+
+    /// Preferred point dimensions for `surface`, honoring any custom `width`/`height` configured in `liveActivity`.
+    public func preferredPointSize(for surface: ChronoLiveActivitySurface) -> CGSize {
+        let fallback = surface.defaultPointSize
+        guard let spec = liveActivity?.spec(for: surface) else {
+            return fallback
+        }
+        return CGSize(
+            width: spec.width ?? Double(fallback.width),
+            height: spec.height ?? Double(fallback.height)
+        )
+    }
+
+    /// Resolves variable-interpolated, size-adapted `ChronoNode` layers and background for `surface`.
+    /// When `liveActivity` omits a surface, a balanced fallback layout is derived from the primary widget entry.
+    public func resolvedLiveActivitySurface(
+        _ surface: ChronoLiveActivitySurface,
+        targetSize: CGSize? = nil
+    ) -> (size: CGSize, background: ChronoGradient?, nodes: [ChronoNode]) {
+        let designSize = preferredPointSize(for: surface)
+        let actualSize = targetSize ?? designSize
+
+        if let spec = liveActivity?.spec(for: surface) {
+            let sx = Double(actualSize.width / max(1, designSize.width))
+            let sy = Double(actualSize.height / max(1, designSize.height))
+            let resolvedNodes = spec.nodes.map {
+                $0.resolvingVariables(variables, widgetID: id).scaled(sx: sx, sy: sy)
+            }
+            let bg = surface.isDynamicIsland ? spec.background : (spec.background ?? background)
+            return (actualSize, bg, resolvedNodes)
+        }
+
+        let accent = liveActivity?.keyColor ?? ChronoColor("#38BDF8")
+        let entry = entries.first ?? ChronoTimelineEntry(nodes: [])
+
+        switch surface {
+        case .lockScreenBanner, .supplementalSmall:
+            let nodes = entry.resolvedNodes(
+                for: actualSize,
+                defaultDesignSize: defaultDesignSize,
+                variables: variables,
+                widgetID: id
+            )
+            return (actualSize, background, nodes)
+
+        case .dynamicIslandExpanded:
+            // Keep top TrueDepth camera pill zone (x: 120...254, y: 0...44) clear and scale widget body below y=44.
+            let bodyHeight = max(60.0, Double(actualSize.height) - 44.0)
+            let sx = Double(actualSize.width / max(1, defaultDesignSize.width))
+            let sy = bodyHeight / max(1.0, Double(defaultDesignSize.height))
+            let shiftedBody = entry.nodes.map {
+                $0.resolvingVariables(variables, widgetID: id)
+                    .scaled(sx: sx, sy: sy)
+                    .translated(dx: 0, dy: 44)
+            }
+            var header: [ChronoNode] = [
+                .text(.init(
+                    text: title,
+                    x: 18, y: 16, fontSize: 12, weight: .bold, color: accent, maxWidth: 102
+                )),
+            ]
+            if let firstKey = variables.keys.sorted().first, let val = variables[firstKey] {
+                header.append(.text(.init(
+                    text: "\(val)",
+                    x: Double(actualSize.width) - 88, y: 15, fontSize: 13, weight: .bold,
+                    align: .right, color: "#FFFFFF", maxWidth: 70
+                )))
+            }
+            return (actualSize, nil, header + shiftedBody)
+
+        case .dynamicIslandCompactLeading:
+            let shortTitle = String(title.prefix(7))
+            let nodes: [ChronoNode] = [
+                .circle(.init(cx: 13, cy: Double(actualSize.height) * 0.5, radius: 5, fill: accent)),
+                .text(.init(
+                    text: shortTitle,
+                    x: 22, y: (Double(actualSize.height) - 13) * 0.5,
+                    fontSize: 11.5, weight: .bold, color: "#FFFFFF", maxWidth: Double(actualSize.width) - 24
+                )),
+            ]
+            return (actualSize, nil, nodes)
+
+        case .dynamicIslandCompactTrailing:
+            let trailingLabel: String = {
+                if let firstKey = variables.keys.sorted().first, let val = variables[firstKey] {
+                    return "\(val)"
+                }
+                return "LIVE"
+            }()
+            let nodes: [ChronoNode] = [
+                .text(.init(
+                    text: trailingLabel,
+                    x: 4, y: (Double(actualSize.height) - 14) * 0.5,
+                    fontSize: 12.5, weight: .bold, design: .rounded, align: .right,
+                    color: accent, maxWidth: Double(actualSize.width) - 12
+                )),
+            ]
+            return (actualSize, nil, nodes)
+
+        case .dynamicIslandMinimal:
+            let cx = Double(actualSize.width) * 0.5
+            let cy = Double(actualSize.height) * 0.5
+            let nodes: [ChronoNode] = [
+                .circle(.init(cx: cx, cy: cy, radius: 11, stroke: accent, lineWidth: 2.2)),
+                .circle(.init(cx: cx, cy: cy, radius: 4.5, fill: accent)),
+            ]
+            return (actualSize, nil, nodes)
+        }
     }
 }

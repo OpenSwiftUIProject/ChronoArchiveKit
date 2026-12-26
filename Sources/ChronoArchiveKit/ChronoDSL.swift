@@ -75,6 +75,7 @@ extension ChronoDocument {
         designHeight: Double = 158,
         background: ChronoGradient? = nil,
         variables: [String: Int] = [:],
+        liveActivity: ChronoLiveActivitySpec? = nil,
         @ChronoNodeBuilder content: () -> [ChronoNode]
     ) {
         self.init(
@@ -87,7 +88,8 @@ extension ChronoDocument {
             designHeight: designHeight,
             background: background,
             variables: variables,
-            entries: [ChronoTimelineEntry(nodes: content())]
+            entries: [ChronoTimelineEntry(nodes: content())],
+            liveActivity: liveActivity
         )
     }
 
@@ -102,6 +104,7 @@ extension ChronoDocument {
         designHeight: Double = 158,
         background: ChronoGradient? = nil,
         variables: [String: Int] = [:],
+        liveActivity: ChronoLiveActivitySpec? = nil,
         @ChronoTimelineBuilder entries: () -> [ChronoTimelineEntry]
     ) {
         self.init(
@@ -114,7 +117,24 @@ extension ChronoDocument {
             designHeight: designHeight,
             background: background,
             variables: variables,
-            entries: entries()
+            entries: entries(),
+            liveActivity: liveActivity
+        )
+    }
+}
+
+extension ChronoLiveActivitySurfaceSpec {
+    public init(
+        width: Double? = nil,
+        height: Double? = nil,
+        background: ChronoGradient? = nil,
+        @ChronoNodeBuilder content: () -> [ChronoNode]
+    ) {
+        self.init(
+            width: width,
+            height: height,
+            background: background,
+            nodes: content()
         )
     }
 }

@@ -46,7 +46,17 @@ Use this reference when generating, validating, or debugging `ChronoDocument` JS
       "smallNodes": null,
       "largeNodes": null
     }
-  ]
+  ],
+  "liveActivity": {
+    "keyColor": "#10B981",
+    "activityURL": "myapp://activity/{{id}}",
+    "banner": { "width": 374, "height": 144, "background": null, "nodes": [] },
+    "small": null,
+    "expanded": { "width": 374, "height": 148, "nodes": [] },
+    "compactLeading": { "width": 64, "height": 36.67, "nodes": [] },
+    "compactTrailing": { "width": 56, "height": 36.67, "nodes": [] },
+    "minimal": { "width": 36, "height": 36.67, "nodes": [] }
+  }
 }
 ```
 
@@ -54,6 +64,11 @@ Use this reference when generating, validating, or debugging `ChronoDocument` JS
   - `nodes` (default medium canvas): `338 × 158` (`designWidth` × `designHeight`, keep safe content inside `14...324` X and `12...146` Y).
   - `smallNodes` (optional `systemSmall` override): `158 × 158` basis.
   - `largeNodes` (optional `systemLarge` override): `338 × 354` basis.
+  - `liveActivity` (optional `ChronoLiveActivitySpec` for `.activity-archive` Lock Screen & Dynamic Island surfaces; omit to auto-derive from `entries[0]`):
+    - `banner` (JSON alias `lockScreen`): `374 × 144` basis (`height` customizable, e.g. `136...160`).
+    - `small` (JSON alias `supplementalSmall`, Watch / StandBy Smart Stack): `158 × 74` basis.
+    - `expanded` (Dynamic Island Expanded): `374 × 148` basis — keep `x: 124...250, y: 0...40` clear of the top-center TrueDepth camera cutout!
+    - `compactLeading`: `64 × 36.67` basis; `compactTrailing`: `56 × 36.67` basis; `minimal`: `36 × 36.67` basis (Dynamic Island always renders on a pure black dark-mode capsule).
 - **Resilient decoding**: Top-level `"nodes": [...]` without `"entries"` is also accepted by `ChronoDocument.init(from:)` and automatically wrapped into a single `main` entry.
 
 ---

@@ -594,8 +594,8 @@ public enum ChronoArchiveCompiler {
             let anim = sc.coreAnimationSpec
             wrappers.append { children, frame, id in
                 DisplayListArchiveBuilder.encodeScaleAnimationItem(
-                    fromScale: CGSize(width: sc.fromScale, height: sc.fromScale),
-                    toScale: CGSize(width: sc.toScale, height: sc.toScale),
+                    fromScale: CGSize(width: sc.resolvedFromScaleX, height: sc.resolvedFromScaleY),
+                    toScale: CGSize(width: sc.resolvedToScaleX, height: sc.resolvedToScaleY),
                     anchor: CGPoint(x: sc.anchorX, y: sc.anchorY),
                     animation: anim,
                     childItems: children,
@@ -650,5 +650,284 @@ public enum ChronoArchiveCompiler {
             current = [wrap(current, targetFrame, identityCounter)]
         }
         return current[0]
+    }
+
+    // MARK: - Live Activity (.activity-archive) Compiler
+
+    /// Request options for compiling a `ChronoDocument` into a multi-surface `.activity-archive` (`0xD1561A71`).
+    public struct LiveActivityCompileRequest: Sendable {
+        public var activityID: String
+        public var payloadID: String
+        public var isAlerting: Bool
+        public var isChatty: Bool
+        public var archivedFamily: Int
+        public var hasDynamicIsland: Bool
+        public var leftPermutations: [ChronoLiveActivityEnvironmentPermutation]
+        public var rightPermutations: [ChronoLiveActivityEnvironmentPermutation]
+        public var surfaceSizes: [ChronoLiveActivitySurface: CGSize]
+        public var surfaceCornerRadii: [ChronoLiveActivitySurface: Double]
+        public var templateAuxiliaryJSON: Data?
+        public var templateAppIntents: [ChronoExtractedAppIntent]
+        public var templateMetadata: ChronoArchiveMetadata?
+
+        public init(
+            activityID: String = UUID().uuidString,
+            payloadID: String = UUID().uuidString,
+            isAlerting: Bool = false,
+            isChatty: Bool = false,
+            archivedFamily: Int = 1,
+            hasDynamicIsland: Bool = true,
+            leftPermutations: [ChronoLiveActivityEnvironmentPermutation] = [
+                .init(isDark: false),
+                .init(isDark: true),
+            ],
+            rightPermutations: [ChronoLiveActivityEnvironmentPermutation] = [
+                .init(isDark: true),
+            ],
+            surfaceSizes: [ChronoLiveActivitySurface: CGSize] = [:],
+            surfaceCornerRadii: [ChronoLiveActivitySurface: Double] = [:],
+            templateAuxiliaryJSON: Data? = nil,
+            templateAppIntents: [ChronoExtractedAppIntent] = [],
+            templateMetadata: ChronoArchiveMetadata? = nil
+        ) {
+            self.activityID = activityID
+            self.payloadID = payloadID
+            self.isAlerting = isAlerting
+            self.isChatty = isChatty
+            self.archivedFamily = archivedFamily
+            self.hasDynamicIsland = hasDynamicIsland
+            self.leftPermutations = leftPermutations.isEmpty ? [.init(isDark: false)] : leftPermutations
+            self.rightPermutations = rightPermutations.isEmpty ? [.init(isDark: true)] : rightPermutations
+            self.surfaceSizes = surfaceSizes
+            self.surfaceCornerRadii = surfaceCornerRadii
+            self.templateAuxiliaryJSON = templateAuxiliaryJSON
+            self.templateAppIntents = templateAppIntents
+            self.templateMetadata = templateMetadata
+        }
+
+        /// Builds a `LiveActivityCompileRequest` matching the exact environment permutations, activity identifiers,
+        /// device corner radii, and seeded App Intents extracted from a system shell `.activity-archive`.
+        public static func matching(
+            template: ChronoExtractedLiveActivityTemplate,
+            document: ChronoDocument? = nil
+        ) -> LiveActivityCompileRequest {
+            var mergedSizes = template.surfaceSizes
+            if let document {
+                let primary = template.primaryLeftSurface
+                let docPrimary = document.preferredPointSize(for: primary)
+                if let templatePrimary = mergedSizes[primary] {
+                    // Keep chronod's device-fixed banner width while honoring custom document banner height when configured.
+                    let height = document.liveActivity?.spec(for: primary)?.height.map { CGFloat($0) } ?? templatePrimary.height
+                    mergedSizes[primary] = CGSize(width: templatePrimary.width, height: height)
+                } else {
+                    mergedSizes[primary] = docPrimary
+                }
+                for jindo in ChronoLiveActivitySurface.jindoSlotOrder {
+                    let docSize = document.preferredPointSize(for: jindo)
+                    if jindo == .dynamicIslandExpanded, let tmplExp = mergedSizes[jindo] {
+                        let height = document.liveActivity?.expanded?.height.map { CGFloat($0) } ?? docSize.height
+                        mergedSizes[jindo] = CGSize(width: tmplExp.width, height: height)
+                    } else if document.liveActivity?.spec(for: jindo) != nil || mergedSizes[jindo] == nil {
+                        mergedSizes[jindo] = docSize
+                    }
+                }
+            }
+            return LiveActivityCompileRequest(
+                activityID: template.activityID ?? UUID().uuidString,
+                payloadID: template.payloadID,
+                isAlerting: template.isAlerting,
+                isChatty: template.isChatty,
+                archivedFamily: template.archivedFamily,
+                hasDynamicIsland: template.hasDynamicIsland,
+                leftPermutations: template.leftPermutations,
+                rightPermutations: template.rightPermutations,
+                surfaceSizes: mergedSizes,
+                surfaceCornerRadii: template.surfaceCornerRadii,
+                templateAuxiliaryJSON: template.auxiliaryJSON,
+                templateAppIntents: template.appIntents,
+                templateMetadata: template.archiveMetadata
+            )
+        }
+    }
+
+    public struct LiveActivityCompileReport: Sendable {
+        public var archiveData: Data
+        public var stateCount: Int
+        public var uniqueAttachmentCount: Int
+        public var surfaceSizes: [ChronoLiveActivitySurface: CGSize]
+        public var interactiveHotspotCount: Int
+        public var unmatchedAppIntentCount: Int
+    }
+
+    private struct SurfaceCacheKey: Hashable {
+        var surface: ChronoLiveActivitySurface
+        var isDark: Bool
+        var drawsBackground: Bool
+    }
+
+    /// Compiles `document` into a complete `0xD1561A71` `.activity-archive` covering Lock Screen Banner
+    /// (or Smart Stack `.small`) and all four Dynamic Island (`JindoViewStates`) surfaces.
+    public static func compileLiveActivity(
+        document: ChronoDocument,
+        request: LiveActivityCompileRequest = .init()
+    ) throws -> LiveActivityCompileReport {
+        let writer = ChronoArchiveWriter()
+        var stateAttachmentIndices: [Int] = []
+        var identityCounter: UInt32 = 100
+        var maxHotspots = 0
+        var maxUnmatchedIntents = 0
+        var stateCache: [SurfaceCacheKey: Int] = [:]
+        var resolvedSizes: [ChronoLiveActivitySurface: CGSize] = [:]
+        var resolvedRadii: [ChronoLiveActivitySurface: Double] = [:]
+
+        let rawActivityURL = (document.liveActivity?.activityURL ?? document.defaultURL)
+            .replacingOccurrences(of: "{{id}}", with: document.id)
+        let activityURL = URL(string: rawActivityURL)
+
+        func compileState(
+            surface: ChronoLiveActivitySurface,
+            isDark: Bool,
+            drawsBackground: Bool
+        ) throws -> Int {
+            let effectiveDark = surface.isDynamicIsland ? true : isDark
+            let key = SurfaceCacheKey(surface: surface, isDark: effectiveDark, drawsBackground: drawsBackground)
+            if let cached = stateCache[key] {
+                return cached
+            }
+
+            let preferredSize = request.surfaceSizes[surface] ?? document.preferredPointSize(for: surface)
+            let resolved = document.resolvedLiveActivitySurface(surface, targetSize: preferredSize)
+            resolvedSizes[surface] = resolved.size
+            resolvedRadii[surface] = request.surfaceCornerRadii[surface] ?? surface.defaultCornerRadius
+
+            var hotspotCount = 0
+            var unmatchedCount = 0
+            let shouldDrawBG = drawsBackground && (resolved.background != nil)
+            let contentItems = try compileDisplayListItems(
+                nodes: resolved.nodes,
+                canvasSize: resolved.size,
+                background: resolved.background,
+                drawsBackground: shouldDrawBG,
+                isDark: effectiveDark,
+                templateAppIntents: request.templateAppIntents,
+                writer: writer,
+                identityCounter: &identityCounter,
+                hotspotCounter: &hotspotCount,
+                unmatchedIntentCounter: &unmatchedCount
+            )
+            maxHotspots = max(maxHotspots, hotspotCount)
+            maxUnmatchedIntents = max(maxUnmatchedIntents, unmatchedCount)
+
+            let rootItems: [Data]
+            if !surface.isDynamicIsland, let activityURL {
+                identityCounter &+= 1
+                let urlIdentity = identityCounter
+                let urlPlist = try ChronoTemplateExtractor.encodeWidgetURLModifierPlist(
+                    url: activityURL,
+                    identity: urlIdentity,
+                    size: resolved.size
+                )
+                let urlPlistIdx = writer.addAttachment(urlPlist)
+                rootItems = [
+                    DisplayListArchiveBuilder.encodeArchivableModifierItem(
+                        factoryID: "WidgetKit.WidgetURLModifier",
+                        bplistAttachmentIndex: urlPlistIdx,
+                        childItems: contentItems,
+                        frame: CGRect(origin: .zero, size: resolved.size),
+                        identity: urlIdentity
+                    ),
+                ]
+            } else {
+                rootItems = contentItems
+            }
+
+            let stateProtobuf = DisplayListArchiveBuilder.encodeState(
+                size: resolved.size,
+                rootItems: rootItems
+            )
+            let attIdx = writer.addAttachment(stateProtobuf)
+            stateCache[key] = attIdx
+            return attIdx
+        }
+
+        // 1. Left states: Lock Screen Banner (archivedFamily == 1) or Supplemental Smart Stack (archivedFamily == 0)
+        let leftSurface: ChronoLiveActivitySurface = (request.archivedFamily == 0) ? .supplementalSmall : .lockScreenBanner
+        for perm in request.leftPermutations {
+            let attIdx = try compileState(
+                surface: leftSurface,
+                isDark: perm.isDark,
+                drawsBackground: perm.drawsBackground
+            )
+            stateAttachmentIndices.append(attIdx)
+        }
+
+        // 2. Right states: 4 Dynamic Island JindoViewTag slots × rightPermutations
+        if request.hasDynamicIsland {
+            for jindoSurface in ChronoLiveActivitySurface.jindoSlotOrder {
+                for perm in request.rightPermutations {
+                    let attIdx = try compileState(
+                        surface: jindoSurface,
+                        isDark: true,
+                        drawsBackground: perm.drawsBackground
+                    )
+                    stateAttachmentIndices.append(attIdx)
+                }
+            }
+        }
+
+        let keyColorRGBA: [Double]? = document.liveActivity?.keyColor.map { col in
+            let c = col.rgba(isDark: true)
+            return [Double(c.r), Double(c.g), Double(c.b), Double(c.a)]
+        }
+
+        let leftSize = resolvedSizes[leftSurface] ?? document.preferredPointSize(for: leftSurface)
+        let leftRadius = resolvedRadii[leftSurface] ?? leftSurface.defaultCornerRadius
+
+        let auxJSON = try ChronoLiveActivityTemplateExtractor.buildCompositeMetadataJSON(
+            templateAuxiliaryJSON: request.templateAuxiliaryJSON,
+            activityID: request.activityID,
+            payloadID: request.payloadID,
+            isAlerting: request.isAlerting,
+            isChatty: request.isChatty,
+            archivedFamily: request.archivedFamily,
+            leftStateCount: request.leftPermutations.count,
+            leftSize: leftSize,
+            leftCornerRadius: leftRadius,
+            leftContainsPrivacy: false,
+            leftBackgroundTintRGBA: nil,
+            hasDynamicIsland: request.hasDynamicIsland,
+            rightPermutationsCount: request.rightPermutations.count,
+            jindoSizes: resolvedSizes,
+            jindoCornerRadii: resolvedRadii,
+            jindoContainsPrivacy: [:],
+            jindoWidgetURL: activityURL?.absoluteString,
+            jindoKeyColorRGBA: keyColorRGBA
+        )
+        let dataAttachmentIndex = writer.addAttachment(auxJSON, deduplicate: false)
+
+        let templateMeta = request.templateMetadata
+        let metadata = ChronoArchiveMetadata(
+            majorVersion: templateMeta?.majorVersion ?? 13,
+            stateAttachments: stateAttachmentIndices,
+            stableIDsAttachment: nil,
+            dataAttachment: dataAttachmentIndex,
+            archiveID: UUID(),
+            deploymentVersion: templateMeta?.deploymentVersion ?? 2,
+            linkedOnVersion: templateMeta?.linkedOnVersion,
+            encodingStyle: templateMeta?.encodingStyle,
+            preferredBundleLanguage: templateMeta?.preferredBundleLanguage ?? "en",
+            preferredCompositionLanguage: templateMeta?.preferredCompositionLanguage ?? 0
+        )
+        let metadataJSON = try JSONEncoder().encode(metadata)
+        _ = writer.addAttachment(metadataJSON, deduplicate: false)
+
+        return LiveActivityCompileReport(
+            archiveData: writer.finalize(),
+            stateCount: stateAttachmentIndices.count,
+            uniqueAttachmentCount: writer.attachmentCount,
+            surfaceSizes: resolvedSizes,
+            interactiveHotspotCount: maxHotspots,
+            unmatchedAppIntentCount: maxUnmatchedIntents
+        )
     }
 }

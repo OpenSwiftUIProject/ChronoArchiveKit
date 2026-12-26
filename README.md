@@ -2,28 +2,29 @@
 
 [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FOpenSwiftUIProject%2FChronoArchiveKit%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/OpenSwiftUIProject/ChronoArchiveKit) [![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FOpenSwiftUIProject%2FChronoArchiveKit%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/OpenSwiftUIProject/ChronoArchiveKit)
 
-`ChronoArchiveKit` is a Swift toolkit for reading, building, previewing, and compiling `.chrono-timeline` (`0xD1561A71`) widget archives directly—bypassing static SwiftUI `ViewGraph` evaluation to enable server/AI-driven widget layouts, low-memory timeline streaming, and CoreAnimation-backed `DisplayList` effects.
+`ChronoArchiveKit` is a Swift toolkit for reading, building, previewing, and compiling `.chrono-timeline` widget archives and `.activity-archive` Live Activity archives (`0xD1561A71`) directly—bypassing static SwiftUI `ViewGraph` evaluation to enable server/AI-driven layouts, continuous 60/120fps animations without `ActivityKit` push/update throttling, and low-memory archive streaming.
 
 ## Highlights
 
-- **Zero-ViewGraph `.chrono-timeline` Compilation**: Streams 16-byte aligned `0xD1561A71` attachment containers with SHA-256 deduplication, keeping Widget Extension memory usage minimal across large timeline × environment matrices.
-- **Dynamic JSON & Declarative Swift DSL**: Author widgets via `Codable` JSON payloads (ideal for remote templates or LLM generation) or type-safe `@ChronoNodeBuilder` Swift syntax, complete with `{{variable}}` interpolation and size-adaptive layouts.
+- **Zero-ViewGraph Widget & Live Activity Compilation**: Streams 16-byte aligned `0xD1561A71` attachment containers (`.chrono-timeline` and 72-state `CompositeViewStates` `.activity-archive`) with SHA-256 deduplication, keeping Widget Extension memory usage minimal across large environment matrices.
+- **Lock Screen & Dynamic Island Ready**: Author explicit surfaces (`banner`, `small`, `expanded`, `compactLeading`, `compactTrailing`, `minimal`) via `ChronoLiveActivitySpec`, or compile any `ChronoDocument` directly with balanced automatic fallback layouts.
+- **Dynamic JSON & Declarative Swift DSL**: Author widgets and Live Activities via `Codable` JSON payloads (ideal for remote templates or LLM generation) or type-safe `@ChronoNodeBuilder` Swift syntax, complete with `{{variable}}` interpolation and size-adaptive layouts.
 - **Archive-Level `DisplayList` Animations & Filters**:
-  - Continuous 60/120fps `DisplayList.Effect.animation` loops (`Offset`, `Scale`, `Rotation`, `Opacity` + `BezierAnimation` + unbounded `RepeatAnimation`) with zero timeline reloads
+  - Continuous 60/120fps `DisplayList.Effect.animation` loops (`Offset`, `Scale`, `Rotation`, `Opacity` + `BezierAnimation` + unbounded `RepeatAnimation`) running on `CALayer` with zero timeline reloads or `Activity.update` throttling
   - Real-time GPU `CAFilter` compositions (`CompositingGroup` + `blur` + `alphaThreshold` liquid Metaballs)
   - Live `CABackdropLayer` frosted glass (`DisplayList.Content.Value.backdrop`) and alpha-masked `VariableBlurStyle` progressive blur
   - 3D perspective foreshortening (`_Rotation3DEffect` `m34` transforms)
-  - Coordinate-targeted interactive tap hotspots (`SwiftUI.ArchivableLinkModifier` and `WidgetKit.WidgetURLModifier`)
-- **Cross-Platform Live Preview**: Drop-in `ChronoPreviewView` renders `@3x` Retina CoreGraphics + CoreText previews with live `TimelineView` animation playback and interactive hotspot hit-testing on iOS, macOS, and visionOS.
+  - Coordinate-targeted interactive tap hotspots (`SwiftUI.ArchivableLinkModifier`, `SwiftUI.ArchivableButtonAppIntentModifier`, and `WidgetKit.WidgetURLModifier`)
+- **Cross-Platform Live Preview**: Drop-in `ChronoPreviewView` and `ChronoDynamicIslandCompactPreviewView` render `@3x` Retina CoreGraphics + CoreText previews (including Dynamic Island TrueDepth bezels) with live `TimelineView` animation playback and interactive hotspot hit-testing on iOS, macOS, and visionOS.
 
 ## Package Products
 
 | Product | Description |
 | :--- | :--- |
-| **`ChronoArchiveCore`** | Cross-platform (Apple + Linux) pure-Swift `0xD1561A71` container reader/writer (`ChronoArchiveReader`, `ChronoArchiveWriter`), Protobuf wire encoder/reader, template metadata extractor, factory ID normalizer, and low-level `DisplayListArchiveBuilder`. |
-| **`ChronoArchiveKit`** | High-level `ChronoDocument` JSON schema, `@ChronoNodeBuilder` Swift DSL, `@3x` CoreGraphics/CoreText renderer, `ChronoArchiveCompiler`, `ChronoVariableAction` tap links, and SwiftUI `ChronoPreviewView`. |
-| **`ChronoArchiveSamples`** | Sample widget documents (`ChronoSample`), one per archive effect. Link it from demos and tests, not from shipping targets. |
-| **`ChronoArchiveExtension`** | Optional, explicitly opt-in Widget Extension bridge (`ChronoArchiveExtensionRuntime` + `makeChronoShellWidgetConfiguration`) that commits compiled `.chrono-timeline` archives into active `chronod` file descriptor promises. |
+| **`ChronoArchiveCore`** | Cross-platform (Apple + Linux) pure-Swift `0xD1561A71` container reader/writer (`ChronoArchiveReader`, `ChronoArchiveWriter`), Protobuf wire encoder/reader, widget & Live Activity (`CompositeViewStates`) template metadata extractors, factory ID normalizer, and low-level `DisplayListArchiveBuilder`. |
+| **`ChronoArchiveKit`** | High-level `ChronoDocument` & `ChronoLiveActivitySpec` JSON schema, `@ChronoNodeBuilder` Swift DSL, `@3x` CoreGraphics/CoreText renderer, `ChronoArchiveCompiler` (`compile` + `compileLiveActivity`), `ChronoVariableAction` tap links, and SwiftUI `ChronoPreviewView` / `ChronoDynamicIslandCompactPreviewView`. |
+| **`ChronoArchiveSamples`** | Sample widget & Live Activity documents (`ChronoSample`), one per archive effect. Link it from demos and tests, not from shipping targets. |
+| **`ChronoArchiveExtension`** | Optional, explicitly opt-in Widget Extension bridge (`ChronoArchiveExtensionRuntime`, `makeChronoShellWidgetConfiguration`, and `makeChronoShellLiveActivityConfiguration`) that commits compiled `.chrono-timeline` and `.activity-archive` payloads into active `chronod` file descriptor promises. |
 
 > **Distribution Note**: `ChronoArchiveCore` and `ChronoArchiveKit` rely strictly on public Apple SDK frameworks. `ChronoArchiveExtension` interacts with `WidgetKit`'s internal extension XPC request file handles at runtime and is intended for local development, prototyping, and non-App Store / research builds.
 
@@ -152,19 +153,61 @@ struct DynamicFXWidget: Widget {
     }
 }
 
-@main
+    @main
 struct MyWidgetBundle: WidgetBundle {
     init() {
         ChronoArchiveExtensionRuntime.installDocumentProvider { context in
             // Return any ChronoDocument, such as JSON the app saved to a shared App Group
             loadSharedDocument()
         }
+        ChronoArchiveExtensionRuntime.installLiveActivityProvider { context in
+            // Compile any ChronoDocument across Lock Screen & Dynamic Island (.activity-archive)
+            loadSharedLiveActivityDocument()
+        }
     }
 
     var body: some Widget {
         DynamicFXWidget()
+        DynamicLiveActivityWidget()
     }
 }
+```
+
+### 3b. Compile & Serve 60/120fps Live Activities (Lock Screen + Dynamic Island)
+
+Add an optional `liveActivity: ChronoLiveActivitySpec` to your `ChronoDocument` (or let `ChronoArchiveCompiler.compileLiveActivity` derive balanced Lock Screen and Dynamic Island layouts automatically), then pair `makeChronoShellLiveActivityConfiguration` with `ChronoArchiveExtensionRuntime.installLiveActivityProvider` (remembering `NSSupportsLiveActivities = YES` in the host app's `Info.plist`):
+
+```swift
+import ActivityKit
+import ChronoArchiveExtension
+import SwiftUI
+import WidgetKit
+
+struct NowPlayingAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var revision: Int
+    }
+}
+
+struct DynamicLiveActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        makeChronoShellLiveActivityConfiguration(
+            for: NowPlayingAttributes.self,
+            layout: .init(bannerHeight: 144, expandedBottomHeight: 88)
+        ) {
+            // Optional: seed LiveActivityIntent buttons for zero-launch interactions
+            ChronoIntentSeedButton(intent: NextTrackIntent())
+        }
+    }
+}
+```
+
+Preview Lock Screen and Dynamic Island surfaces directly in SwiftUI:
+
+```swift
+ChronoPreviewView(document: document, liveActivitySurface: .lockScreenBanner)
+ChronoPreviewView(document: document, liveActivitySurface: .dynamicIslandExpanded)
+ChronoDynamicIslandCompactPreviewView(document: document)
 ```
 
 ### 4. Live 1:1 `DisplayList` Playback with the `OpenSwiftUI` Trait
@@ -251,7 +294,7 @@ let stateIndex = writer.addAttachment(stateBytes)
 
 ## Example App
 
-[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension that preview the `ChronoArchiveSamples` widgets, publish one to the Home Screen, handle its taps, and edit its JSON:
+[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension that preview the `ChronoArchiveSamples` gallery across Small, Medium, Lock Screen Banner, and Dynamic Island surfaces, publish widgets to the Home Screen, start/update/end live 60fps Live Activities, handle interactive `LiveActivityIntent` & URL taps, and edit `ChronoDocument` JSON live:
 
 ```sh
 Example/setup.sh

@@ -11,7 +11,11 @@ struct GalleryView: View {
                 LazyVStack(spacing: 28) {
                     ForEach(library.samples) { sample in
                         NavigationLink(value: sample.id) {
-                            GalleryRow(sample: sample, isPublished: sample.id == library.publishedID)
+                            GalleryRow(
+                                sample: sample,
+                                isPublished: sample.id == library.publishedID,
+                                isLiveActivity: sample.id == library.activeLiveActivityID
+                            )
                         }
                         .buttonStyle(.plain)
                     }
@@ -40,6 +44,7 @@ struct GalleryView: View {
 private struct GalleryRow: View {
     let sample: ChronoSample
     let isPublished: Bool
+    let isLiveActivity: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -53,7 +58,11 @@ private struct GalleryRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if isPublished {
+                if isLiveActivity {
+                    Label("Live Activity", systemImage: "waveform.path.ecg")
+                        .font(.footnote)
+                        .foregroundStyle(.tint)
+                } else if isPublished {
                     Label("On Home Screen", systemImage: "checkmark")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

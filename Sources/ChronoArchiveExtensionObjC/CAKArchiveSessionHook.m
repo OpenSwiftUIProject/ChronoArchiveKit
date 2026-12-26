@@ -22,20 +22,36 @@ typedef void (*CAKGetPlaceholdersOriginalIMP)(id receiver,
                                               NSArray<id> *requests,
                                               CAKChronoXPCCompletion completion);
 
+typedef void (*CAKGetActivitiesOriginalIMP)(id receiver,
+                                            SEL selector,
+                                            NSArray<id> *requests,
+                                            CAKChronoXPCCompletion completion);
+
 static os_log_t CAKLog;
 static dispatch_queue_t CAKCommitQueue;
 static os_unfair_lock CAKHandlerLock = OS_UNFAIR_LOCK_INIT;
 static CAKArchiveTransformBlock _Nullable CAKActiveHandler;
+static CAKActivityArchiveTransformBlock _Nullable CAKActiveActivityHandler;
 
 static CAKGetTimelinesOriginalIMP CAKOrigGetTimelines;
 static CAKGetPlaceholdersOriginalIMP CAKOrigGetPlaceholders;
+static CAKGetActivitiesOriginalIMP CAKOrigGetActivities;
 static Ivar CAKTimelineFileHandleIvar;
 static Ivar CAKPlaceholderFileHandleIvar;
+static Ivar CAKActivityFileHandleIvar;
 static BOOL CAKHooksAttached = NO;
+static BOOL CAKActivityHookAttached = NO;
 
 static CAKArchiveTransformBlock _Nullable CAKCopyActiveHandler(void) {
     os_unfair_lock_lock(&CAKHandlerLock);
     CAKArchiveTransformBlock block = [CAKActiveHandler copy];
+    os_unfair_lock_unlock(&CAKHandlerLock);
+    return block;
+}
+
+static CAKActivityArchiveTransformBlock _Nullable CAKCopyActiveActivityHandler(void) {
+    os_unfair_lock_lock(&CAKHandlerLock);
+    CAKActivityArchiveTransformBlock block = [CAKActiveActivityHandler copy];
     os_unfair_lock_unlock(&CAKHandlerLock);
     return block;
 }
@@ -153,9 +169,9 @@ static BOOL CAKWriteAllBytesToFD(int fd, NSData *data) {
 
 @end
 
-static NSArray<CAKCapturedPromise *> *CAKCaptureRequests(NSArray<id> *requests, Ivar fileHandleIvar) {
+static NSArray<CAKCapturedPromise *> *CAKCaptureRequests(NSArray<id> *requests, Ivar fileHandleIvar, BOOL hasActiveHandler) {
     NSMutableArray<CAKCapturedPromise *> *captures = [NSMutableArray arrayWithCapacity:requests.count];
-    if (fileHandleIvar == NULL || CAKCopyActiveHandler() == nil) {
+    if (fileHandleIvar == NULL || !hasActiveHandler) {
         return captures;
     }
     ptrdiff_t offset = ivar_getOffset(fileHandleIvar);
@@ -175,6 +191,7 @@ static NSArray<CAKCapturedPromise *> *CAKCaptureRequests(NSArray<id> *requests, 
 static void CAKProcessCapturesAsync(NSArray<CAKCapturedPromise *> *captures,
                                     BOOL isPlaceholder,
                                     BOOL isPreview,
+                                    BOOL isLiveActivity,
                                     id _Nullable origError,
                                     CAKChronoXPCCompletion completion) {
     if (captures.count == 0) {
@@ -183,7 +200,8 @@ static void CAKProcessCapturesAsync(NSArray<CAKCapturedPromise *> *captures,
     }
 
     dispatch_async(CAKCommitQueue, ^{
-        CAKArchiveTransformBlock handler = CAKCopyActiveHandler();
+        CAKArchiveTransformBlock widgetHandler = isLiveActivity ? nil : CAKCopyActiveHandler();
+        CAKActivityArchiveTransformBlock activityHandler = isLiveActivity ? CAKCopyActiveActivityHandler() : nil;
         for (CAKCapturedPromise *cap in captures) {
             @autoreleasepool {
                 NSData *templateArchive = [cap readTemplateArchiveData];
@@ -191,14 +209,20 @@ static void CAKProcessCapturesAsync(NSArray<CAKCapturedPromise *> *captures,
                     [cap cleanup];
                     continue;
                 }
-                NSData *compiled = handler ? handler(templateArchive, isPlaceholder, isPreview) : nil;
+                NSData *compiled = nil;
+                if (isLiveActivity) {
+                    compiled = activityHandler ? activityHandler(templateArchive) : nil;
+                } else {
+                    compiled = widgetHandler ? widgetHandler(templateArchive, isPlaceholder, isPreview) : nil;
+                }
                 NSData *finalBytes = (compiled.length >= 24) ? compiled : templateArchive;
                 BOOL ok = [cap commitCompiledArchiveData:finalBytes];
                 os_log_debug(CAKLog,
-                             "ChronoArchiveExtension committed archive (ok=%d bytes=%lu transformed=%d placeholder=%d preview=%d)",
+                             "ChronoArchiveExtension committed archive (ok=%d bytes=%lu transformed=%d activity=%d placeholder=%d preview=%d)",
                              ok,
                              (unsigned long)finalBytes.length,
                              compiled != nil,
+                             isLiveActivity,
                              isPlaceholder,
                              isPreview);
                 [cap cleanup];
@@ -215,9 +239,9 @@ static void CAKHookedGetTimelines(id receiver,
                                   NSArray<id> *requests,
                                   BOOL isPreview,
                                   CAKChronoXPCCompletion completion) {
-    NSArray<CAKCapturedPromise *> *captures = CAKCaptureRequests(requests, CAKTimelineFileHandleIvar);
+    NSArray<CAKCapturedPromise *> *captures = CAKCaptureRequests(requests, CAKTimelineFileHandleIvar, CAKCopyActiveHandler() != nil);
     CAKOrigGetTimelines(receiver, selector, requests, isPreview, ^(id _Nullable error) {
-        CAKProcessCapturesAsync(captures, NO, isPreview, error, completion);
+        CAKProcessCapturesAsync(captures, NO, isPreview, NO, error, completion);
     });
 }
 
@@ -225,37 +249,45 @@ static void CAKHookedGetPlaceholders(id receiver,
                                      SEL selector,
                                      NSArray<id> *requests,
                                      CAKChronoXPCCompletion completion) {
-    NSArray<CAKCapturedPromise *> *captures = CAKCaptureRequests(requests, CAKPlaceholderFileHandleIvar);
+    NSArray<CAKCapturedPromise *> *captures = CAKCaptureRequests(requests, CAKPlaceholderFileHandleIvar, CAKCopyActiveHandler() != nil);
     CAKOrigGetPlaceholders(receiver, selector, requests, ^(id _Nullable error) {
-        CAKProcessCapturesAsync(captures, YES, NO, error, completion);
+        CAKProcessCapturesAsync(captures, YES, NO, NO, error, completion);
     });
 }
 
-BOOL CAKInstallArchiveTransformHandler(CAKArchiveTransformBlock _Nullable handler) {
-    os_unfair_lock_lock(&CAKHandlerLock);
-    CAKActiveHandler = [handler copy];
-    os_unfair_lock_unlock(&CAKHandlerLock);
+static void CAKHookedGetActivities(id receiver,
+                                   SEL selector,
+                                   NSArray<id> *requests,
+                                   CAKChronoXPCCompletion completion) {
+    NSArray<CAKCapturedPromise *> *captures = CAKCaptureRequests(requests, CAKActivityFileHandleIvar, CAKCopyActiveActivityHandler() != nil);
+    CAKOrigGetActivities(receiver, selector, requests, ^(id _Nullable error) {
+        CAKProcessCapturesAsync(captures, NO, NO, YES, error, completion);
+    });
+}
 
-    if (handler == nil) {
-        return CAKHooksAttached;
-    }
-
+static void CAKAttachHooksOnce(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         CAKLog = os_log_create("org.openswiftuiproject.openswiftui.chronoarchivekit", "ExtensionRuntime");
         CAKCommitQueue = dispatch_queue_create("org.openswiftuiproject.openswiftui.chronoarchivekit.commit", DISPATCH_QUEUE_SERIAL);
 
         Class exportedClass = objc_getClass("_TtCC9WidgetKit24WidgetExtensionXPCServer14ExportedObject");
-        Class timelineReqClass = objc_getClass("_TtC9WidgetKit15TimelineRequest");
-        Class placeholderReqClass = objc_getClass("_TtC9WidgetKit18PlaceholderRequest");
-
-        if (!exportedClass || !timelineReqClass) {
+        if (!exportedClass) {
             return;
         }
 
-        CAKTimelineFileHandleIvar = class_getInstanceVariable(timelineReqClass, "fileHandle");
+        Class timelineReqClass = objc_getClass("_TtC9WidgetKit15TimelineRequest");
+        Class placeholderReqClass = objc_getClass("_TtC9WidgetKit18PlaceholderRequest");
+        Class activityReqClass = objc_getClass("_TtC9WidgetKit21ActivityWidgetRequest");
+
+        if (timelineReqClass) {
+            CAKTimelineFileHandleIvar = class_getInstanceVariable(timelineReqClass, "fileHandle");
+        }
         if (placeholderReqClass) {
             CAKPlaceholderFileHandleIvar = class_getInstanceVariable(placeholderReqClass, "fileHandle");
+        }
+        if (activityReqClass) {
+            CAKActivityFileHandleIvar = class_getInstanceVariable(activityReqClass, "fileHandle");
         }
 
         SEL timelinesSel = NSSelectorFromString(@"getTimelinesWithRequests:isPreview:completion:");
@@ -270,16 +302,51 @@ BOOL CAKInstallArchiveTransformHandler(CAKArchiveTransformBlock _Nullable handle
             CAKOrigGetPlaceholders = (CAKGetPlaceholdersOriginalIMP)method_setImplementation(placeholdersMethod, (IMP)CAKHookedGetPlaceholders);
         }
 
-        CAKHooksAttached = (CAKOrigGetTimelines != NULL);
-    });
+        SEL activitiesSel = NSSelectorFromString(@"getActivitiesWithRequests:completion:");
+        Method activitiesMethod = class_getInstanceMethod(exportedClass, activitiesSel);
+        if (activitiesMethod && CAKActivityFileHandleIvar) {
+            CAKOrigGetActivities = (CAKGetActivitiesOriginalIMP)method_setImplementation(activitiesMethod, (IMP)CAKHookedGetActivities);
+        }
 
+        CAKHooksAttached = (CAKOrigGetTimelines != NULL);
+        CAKActivityHookAttached = (CAKOrigGetActivities != NULL);
+    });
+}
+
+BOOL CAKInstallArchiveTransformHandler(CAKArchiveTransformBlock _Nullable handler) {
+    os_unfair_lock_lock(&CAKHandlerLock);
+    CAKActiveHandler = [handler copy];
+    os_unfair_lock_unlock(&CAKHandlerLock);
+
+    if (handler != nil) {
+        CAKAttachHooksOnce();
+    }
     return CAKHooksAttached;
+}
+
+BOOL CAKInstallActivityArchiveTransformHandler(CAKActivityArchiveTransformBlock _Nullable handler) {
+    os_unfair_lock_lock(&CAKHandlerLock);
+    CAKActiveActivityHandler = [handler copy];
+    os_unfair_lock_unlock(&CAKHandlerLock);
+
+    if (handler != nil) {
+        CAKAttachHooksOnce();
+    }
+    return CAKActivityHookAttached;
 }
 
 BOOL CAKIsArchiveTransformInstalled(void) {
     return CAKHooksAttached;
 }
 
+BOOL CAKIsActivityArchiveTransformInstalled(void) {
+    return CAKActivityHookAttached;
+}
+
 BOOL CAKHasActiveArchiveTransformHandler(void) {
     return CAKCopyActiveHandler() != nil;
+}
+
+BOOL CAKHasActiveActivityArchiveTransformHandler(void) {
+    return CAKCopyActiveActivityHandler() != nil;
 }

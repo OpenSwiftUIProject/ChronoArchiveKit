@@ -52,9 +52,15 @@ public enum ChronoVectorRenderer {
             }
             return false
         }
-        return document.entries.contains {
+        let entryAnimated = document.entries.contains {
             check($0.nodes) || check($0.smallNodes ?? []) || check($0.largeNodes ?? [])
         }
+        if entryAnimated { return true }
+        if let la = document.liveActivity {
+            let specs = [la.banner, la.expanded, la.compactLeading, la.compactTrailing, la.minimal, la.small].compactMap { $0 }
+            if specs.contains(where: { check($0.nodes) }) { return true }
+        }
+        return false
     }
 
     /// Renders a composite `@3x` preview `CGImage` alongside tappable hotspot rectangles for live in-app previews.
@@ -129,6 +135,66 @@ public enum ChronoVectorRenderer {
         }.image
 
         return (image, hotspots)
+    }
+
+    /// Renders a `@3x` composite preview `CGImage` and hotspot rectangles for a Live Activity presentation surface.
+    public static func renderLiveActivityPreview(
+        document: ChronoDocument,
+        surface: ChronoLiveActivitySurface,
+        targetSize: CGSize? = nil,
+        isDark: Bool,
+        previewTime: TimeInterval = 0
+    ) -> (image: CGImage?, hotspots: [HotspotOverlay], pointSize: CGSize) {
+        renderLiveActivityPreview(
+            document: document,
+            surface: surface,
+            targetSize: targetSize,
+            isDark: isDark,
+            previewTime: previewTime,
+            pressedHotspotIndex: nil
+        )
+    }
+
+    internal static func renderLiveActivityPreview(
+        document: ChronoDocument,
+        surface: ChronoLiveActivitySurface,
+        targetSize: CGSize? = nil,
+        isDark: Bool,
+        previewTime: TimeInterval,
+        pressedHotspotIndex: Int?
+    ) -> (image: CGImage?, hotspots: [HotspotOverlay], pointSize: CGSize) {
+        let resolved = document.resolvedLiveActivitySurface(surface, targetSize: targetSize)
+        let effectiveDark = surface.isDynamicIsland ? true : isDark
+        var hotspots: [HotspotOverlay] = []
+
+        let image = try? makeRetinaCGImage(size: resolved.size, scale: renderScale) { cg in
+            let fullRect = CGRect(origin: .zero, size: resolved.size)
+            if let background = resolved.background, !background.colors.isEmpty {
+                drawGradient(background, in: fullRect, cornerRadius: 0, isDark: effectiveDark, cg: cg)
+            } else if surface.isDynamicIsland {
+                cg.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+                cg.fill(fullRect)
+            } else {
+                let fallback = effectiveDark
+                    ? CGColor(srgbRed: 0.08, green: 0.10, blue: 0.15, alpha: 1)
+                    : CGColor(srgbRed: 0.99, green: 0.985, blue: 0.97, alpha: 1)
+                cg.setFillColor(fallback)
+                cg.fill(fullRect)
+            }
+            let deviceToCanvas = cg.ctm.inverted()
+            func registerHotspot(_ button: ChronoNode.LinkButtonNode, bounds: CGRect) -> Bool {
+                guard let url = URL(string: button.url) else { return false }
+                let frame = bounds.applying(cg.ctm.concatenating(deviceToCanvas))
+                let index = hotspots.count
+                hotspots.append(HotspotOverlay(frame: frame, url: url, label: button.label))
+                return index == pressedHotspotIndex
+            }
+            for node in resolved.nodes {
+                drawNode(node, isDark: effectiveDark, previewTime: previewTime, cg: cg, registerHotspot: registerHotspot)
+            }
+        }.image
+
+        return (image, hotspots, resolved.size)
     }
 
     // MARK: - Modular Layer Rasterizers for Z-Ordered DisplayList Compilation
@@ -505,11 +571,12 @@ public enum ChronoVectorRenderer {
 
             if let sa = g.scaleAnimation {
                 let p = animProgress(time: previewTime, duration: sa.duration, delay: sa.delay, easeInOut: sa.easeInOut, autoreverses: sa.autoreverses)
-                let s = CGFloat(sa.fromScale + (sa.toScale - sa.fromScale) * p)
+                let sx = CGFloat(sa.resolvedFromScaleX + (sa.resolvedToScaleX - sa.resolvedFromScaleX) * p)
+                let sy = CGFloat(sa.resolvedFromScaleY + (sa.resolvedToScaleY - sa.resolvedFromScaleY) * p)
                 let ax = CGFloat(g.width * sa.anchorX)
                 let ay = CGFloat(g.height * sa.anchorY)
                 cg.translateBy(x: ax, y: ay)
-                cg.scaleBy(x: s, y: s)
+                cg.scaleBy(x: sx, y: sy)
                 cg.translateBy(x: -ax, y: -ay)
             }
 

@@ -111,5 +111,34 @@ struct ChronoOpenSwiftUIInteropTests {
             #expect(cgImage.height == 316)
         }
     }
+
+    @Test("Compiled Live Activity .activity-archive decodes and renders all Lock Screen and Dynamic Island surfaces via OpenSwiftUI")
+    @MainActor
+    func liveActivityArchivesDecodeAndRenderThroughOpenSwiftUI() throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
+
+        for sample in [ChronoSample.nowPlaying(), ChronoSample.pushUps()] {
+            let report = try ChronoArchiveCompiler.compileLiveActivity(document: sample.document)
+            #expect(report.stateCount == 6)
+
+            let diagnostics = try ChronoOpenSwiftUIPlayer.inspectStates(in: report.archiveData)
+            #expect(diagnostics.count == 6)
+            // State 0 & 1: Lock Screen Banner, State 2: Expanded Island (both carry interactive button in Now Playing & Push-Ups)
+            #expect(diagnostics[0].containsInteractiveControls)
+            #expect(diagnostics[2].containsInteractiveControls)
+
+            for stateIndex in 0..<diagnostics.count {
+                let expectedSize = diagnostics[stateIndex].size
+                let cgImage = try ChronoOpenSwiftUIPlayer.renderCGImage(
+                    from: report.archiveData,
+                    stateIndex: stateIndex,
+                    isDarkAppearance: true,
+                    scale: 2.0
+                )
+                #expect(abs(Double(cgImage.width) - Double(expectedSize.width * 2.0)) <= 2.0)
+                #expect(abs(Double(cgImage.height) - Double(expectedSize.height * 2.0)) <= 2.0)
+            }
+        }
+    }
     #endif
 }
