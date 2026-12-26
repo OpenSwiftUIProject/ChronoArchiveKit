@@ -185,3 +185,24 @@ extension ChronoNode {
         ))
     }
 }
+
+// MARK: - Animation Shorthands
+
+extension ChronoNode.RotationAnimSpec {
+    /// A constant-speed clockwise rotation that never stops.
+    public static func spin(period: Double) -> Self {
+        Self(fromDegrees: 0, toDegrees: 360, duration: period, easeInOut: false, autoreverses: false)
+    }
+}
+
+extension ChronoNode.OffsetAnimSpec {
+    /// Drifts back and forth between two offsets.
+    public static func drift(from: CGPoint, to: CGPoint, duration: Double) -> Self {
+        Self(fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, duration: duration)
+    }
+
+    /// Travels from the resting position to `offset`, then restarts.
+    public static func sweep(to offset: CGPoint, duration: Double) -> Self {
+        Self(toX: offset.x, toY: offset.y, duration: duration, autoreverses: false)
+    }
+}

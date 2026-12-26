@@ -3,6 +3,7 @@
 import ChronoArchiveExtensionObjC
 import CoreGraphics
 import Foundation
+import os
 
 // MARK: - ChronoExtensionRequestContext
 
@@ -42,6 +43,11 @@ public struct ChronoExtensionRequestContext: Sendable {
 /// Call `ChronoArchiveExtensionRuntime.installDocumentProvider` (or `installRawArchiveProvider`) from your
 /// `WidgetBundle.init()` or `Widget.init()`. No runtime hooks are installed unless explicitly called.
 public enum ChronoArchiveExtensionRuntime {
+    private static let logger = Logger(
+        subsystem: "org.openswiftuiproject.openswiftui.chronoarchivekit",
+        category: "ExtensionRuntime"
+    )
+
     /// Installs a provider closure that returns a declarative `ChronoDocument` for each timeline/placeholder request.
     /// Returning `nil` leaves the shell widget's archive untouched for that request.
     @discardableResult
@@ -81,12 +87,16 @@ public enum ChronoArchiveExtensionRuntime {
                 isPlaceholder: isPlaceholder,
                 isPreview: isPreview
             )
-            guard let customArchive = try? provider(context),
-                  ChronoArchiveReader.isValidArchive(customArchive)
-            else {
+            do {
+                guard let customArchive = try provider(context) else {
+                    return nil
+                }
+                _ = try ChronoArchiveReader(data: customArchive)
+                return customArchive
+            } catch {
+                logger.error("Archive provider failed for \(extracted.widgetKind ?? "unknown", privacy: .public): \(String(describing: error), privacy: .public)")
                 return nil
             }
-            return customArchive
         }
     }
 

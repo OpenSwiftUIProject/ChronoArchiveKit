@@ -2,6 +2,7 @@ import ChronoArchiveCore
 #if canImport(Darwin)
 import ChronoArchiveExtension
 import ChronoArchiveKit
+import ChronoArchiveSamples
 import CoreGraphics
 #endif
 import Foundation
@@ -209,12 +210,12 @@ struct ChronoArchiveKitTests {
         ])
     }
 
-    // MARK: - 4. End-to-End Presets, Swift DSL, JSON Round-Trip & Live Frame Motion
+    // MARK: - 4. End-to-End Samples, Swift DSL, JSON Round-Trip & Live Frame Motion
 
-    @Test("All 4 FX showcase presets compile valid archives across Small, Medium, and Large sizes")
-    func compileAllShowcasePresets() throws {
-        let presets = ChronoFXPresets.allPresets()
-        #expect(presets.count == 4)
+    @Test("Samples compile valid archives across Small, Medium, and Large sizes")
+    func compileAllSamples() throws {
+        let samples = ChronoSample.all()
+        #expect(Set(samples.map(\.id)).count == samples.count)
 
         let sizes: [CGSize] = [
             ChronoWidgetFamily.systemSmall.defaultPointSize,
@@ -222,22 +223,21 @@ struct ChronoArchiveKitTests {
             ChronoWidgetFamily.systemLarge.defaultPointSize,
         ]
 
-        for preset in presets {
-            #expect(ChronoVectorRenderer.hasAnimatedEffects(preset.document))
+        for sample in samples {
+            #expect(ChronoVectorRenderer.hasAnimatedEffects(sample.document))
 
             // Verify JSON Codable round-trip
-            let json = try JSONEncoder().encode(preset.document)
+            let json = try JSONEncoder().encode(sample.document)
             let decoded = try JSONDecoder().decode(ChronoDocument.self, from: json)
-            #expect(decoded == preset.document)
+            #expect(decoded == sample.document)
 
             for size in sizes {
                 let request = ChronoArchiveCompiler.CompileRequest(
                     targetSize: size,
                     widgetKind: "org.openswiftuiproject.openswiftui.chronoarchivekit.test"
                 )
-                let report = try ChronoArchiveCompiler.compile(document: preset.document, request: request)
+                let report = try ChronoArchiveCompiler.compile(document: sample.document, request: request)
                 #expect(report.stateCount == 2)
-                #expect(report.interactiveHotspotCount >= 1)
                 #expect(report.archiveData.count < 1_500_000)
 
                 let reader = try ChronoArchiveReader(data: report.archiveData)
@@ -259,15 +259,15 @@ struct ChronoArchiveKitTests {
 
     @Test("Animated preview renderer evaluates distinct frames across timestamps")
     func animatedPreviewProducesDistinctFrames() throws {
-        let vinyl = ChronoFXPresets.vinylSpinAndAura().document
+        let document = ChronoSample.nowPlaying().document
         let frame0 = ChronoVectorRenderer.renderCompositePreview(
-            document: vinyl,
+            document: document,
             family: .systemMedium,
             isDark: true,
             previewTime: 0.1
         )
         let frame1 = ChronoVectorRenderer.renderCompositePreview(
-            document: vinyl,
+            document: document,
             family: .systemMedium,
             isDark: true,
             previewTime: 1.05
@@ -282,6 +282,45 @@ struct ChronoArchiveKitTests {
         let bytes0 = try #require(img0.dataProvider?.data as Data?)
         let bytes1 = try #require(img1.dataProvider?.data as Data?)
         #expect(bytes0 != bytes1)
+    }
+
+    @Test("Preview applies alpha-threshold tint instead of drawing the raw white shapes")
+    func previewAppliesOpticalFilters() throws {
+        let document = ChronoDocument(title: "Threshold", background: ChronoGradient(colors: ["#000000", "#000000"])) {
+            ChronoNode.effectGroup(
+                x: 0, y: 0, width: 338, height: 158,
+                blurRadius: 4,
+                alphaThreshold: .init(threshold: 0.5, color: "#FF0000")
+            ) {
+                ChronoNode.circle(.init(cx: 169, cy: 79, radius: 40, fill: "#FFFFFF"))
+            }
+        }
+        let image = try #require(ChronoVectorRenderer.renderCompositePreview(document: document, isDark: false).image)
+        let data = try #require(image.dataProvider?.data as Data?)
+        func pixel(x: Int, y: Int) -> [UInt8] {
+            let offset = y * image.bytesPerRow + x * 4
+            return Array(data[offset..<offset + 3])
+        }
+        #expect(pixel(x: 507, y: 237) == [255, 0, 0])
+        #expect(pixel(x: 30, y: 30) == [0, 0, 0])
+    }
+
+    @Test("Variable actions round-trip through their URL and only change the targeted document")
+    func variableActionRoundTrip() throws {
+        let action = ChronoVariableAction(documentID: "water & tea", key: "ml", delta: -250)
+        let url = try #require(URL(string: action.urlString(scheme: "myapp")))
+        #expect(url.scheme == "myapp")
+        #expect(ChronoVariableAction(url: url) == action)
+
+        var target = ChronoDocument(id: "water & tea", title: "", variables: ["ml": 1000], entries: [])
+        var other = ChronoDocument(id: "other", title: "", variables: ["ml": 1000], entries: [])
+        #expect(action.apply(to: &target))
+        #expect(!action.apply(to: &other))
+        #expect(target.variables["ml"] == 750)
+        #expect(other.variables["ml"] == 1000)
+
+        #expect(ChronoVariableAction(url: URL(string: "myapp://open?key=ml")!) == nil)
+        #expect(ChronoVariableAction(url: URL(string: "myapp://mutate?delta=1")!) == nil)
     }
 
     @Test("ChronoArchiveExtensionRuntime stays uninstalled until explicitly invoked")

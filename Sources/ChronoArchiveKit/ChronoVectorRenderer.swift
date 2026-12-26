@@ -234,23 +234,7 @@ public enum ChronoVectorRenderer {
     ) throws -> RenderedLayer {
         let maskScale: CGFloat = 2.0
         let png = try recordRetinaPNG(size: size, scale: maskScale) { cg in
-            let space = CGColorSpace(name: CGColorSpace.sRGB)!
-            let c0 = CGColor(colorSpace: space, components: [1, 1, 1, 0])!
-            let c1 = CGColor(colorSpace: space, components: [1, 1, 1, 1])!
-            guard let grad = CGGradient(colorsSpace: space, colors: [c0, c1] as CFArray, locations: [0.0, 1.0]) else { return }
-
-            switch direction {
-            case .topToBottom:
-                cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: size.height), options: [.drawsAfterEndLocation])
-            case .bottomToTop:
-                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: size.height), end: .zero, options: [.drawsAfterEndLocation])
-            case .leftToRight:
-                cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: size.width, y: 0), options: [.drawsAfterEndLocation])
-            case .radial:
-                let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                let maxR = hypot(size.width, size.height) * 0.5
-                cg.drawRadialGradient(grad, startCenter: center, startRadius: maxR * 0.15, endCenter: center, endRadius: maxR, options: [.drawsAfterEndLocation])
-            }
+            drawVariableBlurMask(size: size, direction: direction, cg: cg)
         }
         return RenderedLayer(
             pngData: png.data,
@@ -260,9 +244,33 @@ public enum ChronoVectorRenderer {
         )
     }
 
+    static func drawVariableBlurMask(
+        size: CGSize,
+        direction: ChronoNode.VariableBlurDirection,
+        cg: CGContext
+    ) {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let c0 = CGColor(colorSpace: space, components: [1, 1, 1, 0])!
+        let c1 = CGColor(colorSpace: space, components: [1, 1, 1, 1])!
+        guard let grad = CGGradient(colorsSpace: space, colors: [c0, c1] as CFArray, locations: [0.0, 1.0]) else { return }
+
+        switch direction {
+        case .topToBottom:
+            cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: size.height), options: [.drawsAfterEndLocation])
+        case .bottomToTop:
+            cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: size.height), end: .zero, options: [.drawsAfterEndLocation])
+        case .leftToRight:
+            cg.drawLinearGradient(grad, start: .zero, end: CGPoint(x: size.width, y: 0), options: [.drawsAfterEndLocation])
+        case .radial:
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let maxR = hypot(size.width, size.height) * 0.5
+            cg.drawRadialGradient(grad, startCenter: center, startRadius: maxR * 0.15, endCenter: center, endRadius: maxR, options: [.drawsAfterEndLocation])
+        }
+    }
+
     // MARK: - CoreGraphics Bitmap Context Helpers
 
-    private static func makeRetinaCGImage(
+    static func makeRetinaCGImage(
         size: CGSize,
         scale: CGFloat,
         draw: (CGContext) -> Void
@@ -338,7 +346,7 @@ public enum ChronoVectorRenderer {
         return frac
     }
 
-    private static func drawNode(_ node: ChronoNode, isDark: Bool, previewTime: TimeInterval, cg: CGContext) {
+    static func drawNode(_ node: ChronoNode, isDark: Bool, previewTime: TimeInterval, cg: CGContext) {
         switch node {
         case .roundedRect(let n):
             let rect = CGRect(x: n.x, y: n.y, width: n.width, height: n.height)
@@ -437,6 +445,7 @@ public enum ChronoVectorRenderer {
             let rect = CGRect(x: glass.x, y: glass.y, width: glass.width, height: glass.height)
             let r = min(CGFloat(glass.cornerRadius), min(rect.width, rect.height) * 0.5)
             let path = CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil)
+            drawBackdrop(glass, in: rect, path: path, cg: cg)
             cg.saveGState()
             cg.setFillColor(glass.tint.cgColor(isDark: isDark))
             cg.addPath(path)
@@ -486,15 +495,19 @@ public enum ChronoVectorRenderer {
                 cg.translateBy(x: -ax, y: -ay)
             }
 
-            if let cr = g.clipCornerRadius, cr > 0.1 {
-                let clipRect = CGRect(x: 0, y: 0, width: g.width, height: g.height)
-                let r = min(CGFloat(cr), min(clipRect.width, clipRect.height) * 0.5)
-                cg.addPath(CGPath(roundedRect: clipRect, cornerWidth: r, cornerHeight: r, transform: nil))
-                cg.clip()
+            if g.opacityAnimation != nil {
+                cg.beginTransparencyLayer(auxiliaryInfo: nil)
             }
-
-            for child in g.children {
-                drawNode(child, isDark: isDark, previewTime: previewTime, cg: cg)
+            if g.hasOpticalEffects {
+                drawOpticalGroup(g, isDark: isDark, previewTime: previewTime, cg: cg)
+            } else {
+                clipToGroup(g, cg: cg)
+                for child in g.children {
+                    drawNode(child, isDark: isDark, previewTime: previewTime, cg: cg)
+                }
+            }
+            if g.opacityAnimation != nil {
+                cg.endTransparencyLayer()
             }
             cg.restoreGState()
         }
