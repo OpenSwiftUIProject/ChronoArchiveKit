@@ -21,7 +21,8 @@
 | Product | Description |
 | :--- | :--- |
 | **`ChronoArchiveCore`** | Cross-platform (Apple + Linux) pure-Swift `0xD1561A71` container reader/writer (`ChronoArchiveReader`, `ChronoArchiveWriter`), Protobuf wire encoder/reader, template metadata extractor, factory ID normalizer, and low-level `DisplayListArchiveBuilder`. |
-| **`ChronoArchiveKit`** | High-level `ChronoDocument` JSON schema, `@ChronoNodeBuilder` Swift DSL, `@3x` CoreGraphics/CoreText renderer, `ChronoArchiveCompiler`, `ChronoFXPresets` gallery, and SwiftUI `ChronoPreviewView`. |
+| **`ChronoArchiveKit`** | High-level `ChronoDocument` JSON schema, `@ChronoNodeBuilder` Swift DSL, `@3x` CoreGraphics/CoreText renderer, `ChronoArchiveCompiler`, `ChronoVariableAction` tap links, and SwiftUI `ChronoPreviewView`. |
+| **`ChronoArchiveSamples`** | Sample widget documents (`ChronoSample`), one per archive effect. Link it from demos and tests, not from shipping targets. |
 | **`ChronoArchiveExtension`** | Optional, explicitly opt-in Widget Extension bridge (`ChronoArchiveExtensionRuntime` + `makeChronoShellWidgetConfiguration`) that commits compiled `.chrono-timeline` archives into active `chronod` file descriptor promises. |
 
 > **Distribution Note**: `ChronoArchiveCore` and `ChronoArchiveKit` rely strictly on public Apple SDK frameworks. `ChronoArchiveExtension` interacts with `WidgetKit`'s internal extension XPC request file handles at runtime and is intended for local development, prototyping, and non-App Store / research builds.
@@ -77,10 +78,10 @@ let document = ChronoDocument(
     background: ChronoGradient(colors: ["#0F172A", "#1E1B4B"]),
     variables: ["track": 1]
 ) {
-    // Continuous 60fps 360° spinning disc (Effect Tag 11)
+    // Keeps turning without timeline reloads
     ChronoNode.effectGroup(
         x: 217, y: 27, width: 104, height: 104,
-        rotationAnimation: .init(fromDegrees: 0, toDegrees: 360, duration: 4.2, easeInOut: false, autoreverses: false, repeatForever: true)
+        rotationAnimation: .spin(period: 4.2)
     ) {
         ChronoNode.circle(.init(cx: 52, cy: 52, radius: 47, fill: "#090D16", stroke: "#334155", lineWidth: 1.5))
         ChronoNode.roundedRect(.init(x: 49, y: 7, width: 6, height: 14, cornerRadius: 3, fill: "#38BDF8"))
@@ -98,7 +99,7 @@ let document = ChronoDocument(
         x: 16, y: 114, width: 132, height: 30,
         label: "Next Track +1", icon: .play,
         background: "#10B981", foreground: "#022C22",
-        url: "myapp://mutate?key=track&delta=1"
+        url: ChronoVariableAction(documentID: "vinyl-player", key: "track").urlString(scheme: "myapp")
     ))
 }
 
@@ -119,16 +120,18 @@ import ChronoArchiveKit
 import SwiftUI
 
 struct WidgetStudioView: View {
-    let document: ChronoDocument
+    @State var document: ChronoDocument
 
     var body: some View {
-        ChronoPreviewView(document: document, family: .systemMedium) { tappedURL in
-            print("Tapped widget hotspot:", tappedURL)
+        ChronoPreviewView(document: document, family: .systemMedium) { url in
+            ChronoVariableAction(url: url)?.apply(to: &document)
         }
         .frame(maxWidth: 338)
     }
 }
 ```
+
+The preview approximates blur, alpha threshold, backdrop glass, and 3D rotation with Core Image. Use the `OpenSwiftUI` trait below when you need the archive itself played back. Handle taps on the Home Screen widget the same way, from `.onOpenURL`.
 
 ### 3. Serve from a Zero-ViewGraph Widget Extension
 
@@ -153,8 +156,8 @@ struct DynamicFXWidget: Widget {
 struct MyWidgetBundle: WidgetBundle {
     init() {
         ChronoArchiveExtensionRuntime.installDocumentProvider { context in
-            // Resolve any ChronoDocument (from App Group JSON, SQLite, or ChronoFXPresets)
-            ChronoFXPresets.liquidMetaball().document
+            // Return any ChronoDocument, such as JSON the app saved to a shared App Group
+            loadSharedDocument()
         }
     }
 
@@ -246,7 +249,7 @@ let stateIndex = writer.addAttachment(stateBytes)
 
 ## Example App
 
-[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension showcasing all four built-in `ChronoFXPresets` (`vinylSpinAndAura`, `liquidMetaball`, `backdropGlassAndVariableBlur`, and `holographic3DPerspective`) plus an in-app live JSON editor:
+[`Example/`](Example/) contains a Tuist-managed iOS app and embedded Widget Extension that preview the `ChronoArchiveSamples` widgets, publish one to the Home Screen, handle its taps, and edit its JSON:
 
 ```sh
 Example/setup.sh

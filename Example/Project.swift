@@ -43,6 +43,7 @@ let project = Project(
             entitlements: .file(path: "Config/Example.entitlements"),
             dependencies: [
                 .package(product: "ChronoArchiveKit"),
+                .package(product: "ChronoArchiveSamples"),
                 .target(name: "ChronoArchiveKitExampleWidget"),
             ]
         ),
@@ -65,6 +66,7 @@ let project = Project(
             entitlements: .file(path: "Config/Example.entitlements"),
             dependencies: [
                 .package(product: "ChronoArchiveExtension"),
+                .package(product: "ChronoArchiveSamples"),
             ],
             settings: .settings(
                 base: [

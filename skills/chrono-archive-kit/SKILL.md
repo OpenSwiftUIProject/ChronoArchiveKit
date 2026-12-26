@@ -21,7 +21,8 @@ Select the minimum product set needed for each target:
 
 | Target Role | Product / Trait | Notes |
 | :--- | :--- | :--- |
-| **Host App (iOS / macOS / visionOS)** | `ChronoArchiveKit` | Includes `ChronoDocument` JSON/DSL, `ChronoArchiveCompiler`, `ChronoFXPresets`, and `ChronoPreviewView`. Uses only public SDK frameworks. |
+| **Host App (iOS / macOS / visionOS)** | `ChronoArchiveKit` | Includes `ChronoDocument` JSON/DSL, `ChronoArchiveCompiler`, `ChronoVariableAction`, and `ChronoPreviewView`. Uses only public SDK frameworks. |
+| **Demo or test target** | `ChronoArchiveSamples` | Sample documents (`ChronoSample`), one per archive effect. |
 | **Server / CLI Generator** | `ChronoArchiveKit` or `ChronoArchiveCore` | Use `ChronoArchiveKit` for JSON → `.chrono-timeline` compilation, or `ChronoArchiveCore` for zero-UI `0xD1561A71` container + Protobuf streaming. |
 | **Widget Extension** | `ChronoArchiveExtension` | Re-exports `ChronoArchiveKit` + `ChronoArchiveCore`. Provides `makeChronoShellWidgetConfiguration` and `ChronoArchiveExtensionRuntime`. |
 | **1:1 `DisplayList` Host / Inspector** | `ChronoArchiveKit` with `traits: ["OpenSwiftUI"]` | Unlocks `ChronoOpenSwiftUIPlayer` and `ChronoOpenSwiftUIPreviewView` (`OpenSwiftUI._ArchivedViewStates` live playback). Keep disabled in Widget Extensions to preserve minimal binary and memory footprint. |
@@ -74,14 +75,12 @@ Use a shared App Group container (e.g. `group.<team>.<app>`) so the host app wri
    struct AppWidgetBundle: WidgetBundle {
        init() {
            ChronoArchiveExtensionRuntime.installDocumentProvider { context in
+               // Returning nil keeps the empty shell widget for this request.
                guard let containerURL = FileManager.default
-                   .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
+                   .containerURL(forSecurityApplicationGroupIdentifier: appGroupID),
+                   let data = try? Data(contentsOf: containerURL.appendingPathComponent("active-widget.json"))
                else {
-                   return ChronoFXPresets.vinylSpinAndAura().document
-               }
-               let fileURL = containerURL.appendingPathComponent("active-widget.json")
-               guard let data = try? Data(contentsOf: fileURL) else {
-                   return ChronoFXPresets.vinylSpinAndAura().document
+                   return nil
                }
                return try? JSONDecoder().decode(ChronoDocument.self, from: data)
            }
@@ -96,8 +95,8 @@ Use a shared App Group container (e.g. `group.<team>.<app>`) so the host app wri
    > If your server pre-compiles `.chrono-timeline` bytes instead of sending JSON, use `ChronoArchiveExtensionRuntime.installRawArchiveProvider { context in ... }` and return the `Data` directly.
 
 3. **Host App preview & interactive hotspot handling**:
-   - Preview the active `ChronoDocument` in SwiftUI with `ChronoPreviewView(document:family:isDark:onOpenURL:)`.
-   - Handle widget button taps (`ChronoNode.linkButton`) via `.onOpenURL { url in ... }` on the root SwiftUI scene. Mutate `document.variables` (for example `myapp://mutate?key=count&delta=1`), write the updated JSON back to the App Group file, and call `WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)`.
+   - Preview the active `ChronoDocument` in SwiftUI with `ChronoPreviewView(document:family:onTapHotspot:)`.
+   - Handle widget button taps (`ChronoNode.linkButton`) via `.onOpenURL { url in ... }` on the root SwiftUI scene. Build the button URL with `ChronoVariableAction(documentID:key:delta:).urlString(scheme:)`, decode it with `ChronoVariableAction(url:)`, and call `apply(to:)`. Then write the updated JSON back to the App Group file, and call `WidgetCenter.shared.reloadTimelines(ofKind: widgetKind)`.
 
 ### Workflow B: AI / LLM or Server-Generated Widget JSON
 

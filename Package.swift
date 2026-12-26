@@ -74,6 +74,10 @@ let packageProducts: [Product] = [
         targets: ["ChronoArchiveKit"]
     ),
     .library(
+        name: "ChronoArchiveSamples",
+        targets: ["ChronoArchiveSamples"]
+    ),
+    .library(
         name: "ChronoArchiveExtension",
         targets: ["ChronoArchiveExtension"]
     ),
@@ -98,6 +102,12 @@ let packageTargets: [Target] = [
         swiftSettings: openSwiftUITraitSwiftSettings
     ),
     .target(
+        name: "ChronoArchiveSamples",
+        dependencies: [
+            "ChronoArchiveKit",
+        ]
+    ),
+    .target(
         name: "ChronoArchiveExtensionObjC",
         publicHeadersPath: "include"
     ),
@@ -114,6 +124,7 @@ let packageTargets: [Target] = [
         dependencies: [
             "ChronoArchiveCore",
             "ChronoArchiveKit",
+            "ChronoArchiveSamples",
             "ChronoArchiveExtension",
         ] + openSwiftUITargetDependencies,
         swiftSettings: openSwiftUITraitSwiftSettings

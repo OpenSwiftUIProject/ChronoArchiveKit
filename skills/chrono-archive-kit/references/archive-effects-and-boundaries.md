@@ -4,19 +4,16 @@ Use this reference when authoring continuous CoreAnimation widget animations, re
 
 ## 1. Four Signature Archive-Level Effect Recipes
 
-All four patterns run natively inside SpringBoard's archive host (and `OpenSwiftUI`'s `_ArchivedViewStates` renderer) at 60/120fps with **zero timeline reloads**. Built-in reference implementations live in `ChronoFXPresets`.
+All four patterns run natively inside SpringBoard's archive host (and `OpenSwiftUI`'s `_ArchivedViewStates` renderer) at 60/120fps with **zero timeline reloads**. Reference implementations live in the `ChronoArchiveSamples` product (`ChronoSample.nowPlaying`, `.hydration`, `.goldenHour`, `.boardingPass`).
 
 ### 1.1 Continuous 360° Spin + Breathing Aura (`Effect` Tag `11`)
-- **Spinning rotor**: Set `easeInOut: false, autoreverses: false, repeatForever: true` on `rotationAnimation` (`0° → 360°`).
+- **Spinning rotor**: Use `rotationAnimation: .spin(period:)`, which is linear and does not autoreverse.
 - **Breathing halo**: Nest or layer an `effectGroup` with `scaleAnimation` (`0.86 → 1.14`, `easeInOut: true, autoreverses: true, repeatForever: true`) and `opacityAnimation` (`0.35 → 0.95`).
 
 ```swift
 ChronoNode.effectGroup(
     x: 217, y: 27, width: 104, height: 104,
-    rotationAnimation: .init(
-        fromDegrees: 0, toDegrees: 360,
-        duration: 4.2, easeInOut: false, autoreverses: false, repeatForever: true
-    )
+    rotationAnimation: .spin(period: 4.2)
 ) {
     ChronoNode.circle(.init(cx: 52, cy: 52, radius: 47, fill: "#090D16", stroke: "#334155", lineWidth: 1.5))
     ChronoNode.roundedRect(.init(x: 49, y: 7, width: 6, height: 14, cornerRadius: 3, fill: "#38BDF8"))

@@ -1,6 +1,7 @@
 import ChronoArchiveCore
 #if canImport(Darwin)
 import ChronoArchiveKit
+import ChronoArchiveSamples
 import CoreGraphics
 #endif
 import Foundation
@@ -79,20 +80,20 @@ struct ChronoOpenSwiftUIInteropTests {
     }
 
     #if CHRONOARCHIVEKIT_OPENSWIFTUI && canImport(OpenSwiftUI)
-    @Test("All 4 FX showcase archives decode and render through OpenSwiftUI._ArchivedViewStates (#1334)")
+    @Test("Sample archives decode and render through OpenSwiftUI._ArchivedViewStates (#1334)")
     @MainActor
-    func allFXPresetsDecodeAndRenderThroughOpenSwiftUI() throws {
+    func samplesDecodeAndRenderThroughOpenSwiftUI() throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
 
-        for preset in ChronoFXPresets.allPresets() {
+        for sample in ChronoSample.all() {
             let report = try ChronoArchiveCompiler.compile(
-                document: preset.document,
+                document: sample.document,
                 request: .init(targetSize: CGSize(width: 338, height: 158), family: .systemMedium)
             )
 
             let diagnostics = try ChronoOpenSwiftUIPlayer.inspectStates(in: report.archiveData)
             #expect(diagnostics.count == 2)
-            #expect(diagnostics[0].containsInteractiveControls)
+            #expect(diagnostics[0].containsInteractiveControls == (report.interactiveHotspotCount > 0))
             #expect(abs(diagnostics[0].size.width - 338) < 0.01)
             #expect(abs(diagnostics[0].size.height - 158) < 0.01)
 
