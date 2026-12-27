@@ -230,6 +230,8 @@ Compiles to a live `CABackdropLayer` (`DisplayList.Content` Tag `11`) refracting
   "x": 14, "y": 14, "width": 196, "height": 130,
   "cornerRadius": 20,
   "blurRadius": 16,
+  "blurIsOpaque": true,
+  "blurDither": true,
   "saturation": 1.65,
   "tint": "#FFFFFF22",
   "borderColor": "#FFFFFF55"
@@ -245,6 +247,8 @@ Compiles to an isolated CoreAnimation / `CAFilter` subtree. **All child coordina
   "clipCornerRadius": null,
   "compositingGroup": true,
   "blurRadius": null,
+  "blurIsOpaque": null,
+  "blurDither": null,
   "variableBlur": null,
   "alphaThreshold": null,
   "rotation3D": null,
@@ -298,7 +302,7 @@ Supported node "type" values in entries[0].nodes:
 - "ringGauge": {cx, cy, radius, lineWidth, progress, stateKey?, maxValue?, trackColor, strokeColor, valueText?, labelText?, textColor?}
 - "sparkline": {x, y, width, height, values, style ("bars"|"line"), color}
 - "linkButton": {x, y, width, height, cornerRadius, label, icon?, fontSize, background, foreground, url, pressScale?}
-- "backdropGlass": {x, y, width, height, cornerRadius, blurRadius, saturation, tint, borderColor?}
-- "effectGroup": {x, y, width, height, clipCornerRadius?, compositingGroup?, blurRadius?, variableBlur?: {radius, direction}, alphaThreshold?: {threshold, color}, rotation3D?: {angleDegrees, axisX, axisY, axisZ, perspective}, offsetAnimation?: {fromX, fromY, toX, toY, duration, easeInOut, autoreverses, repeatForever, delay}, scaleAnimation?: {fromScale, toScale, anchorX, anchorY, duration, easeInOut, autoreverses, repeatForever, delay}, rotationAnimation?: {fromDegrees, toDegrees, anchorX, anchorY, duration, easeInOut, autoreverses, repeatForever, delay}, opacityAnimation?: {fromOpacity, toOpacity, duration, easeInOut, autoreverses, repeatForever, delay}, children: [...]}
+- "backdropGlass": {x, y, width, height, cornerRadius, blurRadius, blurIsOpaque, blurDither, saturation, tint, borderColor?}
+- "effectGroup": {x, y, width, height, clipCornerRadius?, compositingGroup?, blurRadius?, blurIsOpaque?, blurDither?, variableBlur?: {radius, direction, isOpaque, dither}, alphaThreshold?: {threshold, color}, rotation3D?: {angleDegrees, axisX, axisY, axisZ, perspective}, offsetAnimation?: {fromX, fromY, toX, toY, duration, easeInOut, autoreverses, repeatForever, delay}, scaleAnimation?: {fromScale, toScale, anchorX, anchorY, duration, easeInOut, autoreverses, repeatForever, delay}, rotationAnimation?: {fromDegrees, toDegrees, anchorX, anchorY, duration, easeInOut, autoreverses, repeatForever, delay}, opacityAnimation?: {fromOpacity, toOpacity, duration, easeInOut, autoreverses, repeatForever, delay}, children: [...]}
 IMPORTANT: Inside "effectGroup", every child's x/y or cx/cy MUST be local to (0,0) of that effectGroup, not the 338x158 canvas. Place animated background shapes BEFORE "backdropGlass", and place text/"linkButton" AFTER "backdropGlass".
 ```

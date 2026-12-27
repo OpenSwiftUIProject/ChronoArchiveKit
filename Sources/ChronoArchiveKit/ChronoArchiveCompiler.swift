@@ -398,6 +398,8 @@ public enum ChronoArchiveCompiler {
             scale: 0.5,
             tint: glass.tint.rgba(isDark: isDark),
             blurRadius: CGFloat(glass.blurRadius),
+            blurIsOpaque: glass.blurIsOpaque,
+            blurDither: glass.blurDither,
             saturation: glass.saturation,
             frame: localFrame,
             identity: identityCounter,
@@ -492,9 +494,13 @@ public enum ChronoArchiveCompiler {
         }
 
         if let blur = group.blurRadius, blur > 0.05 {
+            let isOpaque = group.blurIsOpaque ?? false
+            let dither = group.blurDither ?? false
             wrappers.append { children, frame, id in
                 DisplayListArchiveBuilder.encodeBlurFilterItem(
                     radius: CGFloat(blur),
+                    isOpaque: isOpaque,
+                    dither: dither,
                     childItems: children,
                     frame: frame,
                     identity: id
@@ -511,6 +517,8 @@ public enum ChronoArchiveCompiler {
             wrappers.append { children, frame, id in
                 DisplayListArchiveBuilder.encodeVariableBlurFilterItem(
                     radius: CGFloat(vb.radius),
+                    isOpaque: vb.isOpaque,
+                    dither: vb.dither,
                     maskPNGAttachmentIndex: maskIdx,
                     maskScale: maskLayer.scale,
                     maskPixelSize: maskLayer.pixelSize,

@@ -283,6 +283,8 @@ public enum DisplayListArchiveBuilder {
         scale: Float = 0.5,
         tint: ChronoRGBA = ChronoRGBA(r: 1, g: 1, b: 1, a: 0.14),
         blurRadius: CGFloat = 16,
+        blurIsOpaque: Bool = true,
+        blurDither: Bool = true,
         saturation: Double = 1.6,
         frame: CGRect,
         identity: UInt32,
@@ -291,6 +293,8 @@ public enum DisplayListArchiveBuilder {
         let blurFilter = ChronoProtobufEncoder.encode { fEnc in
             fEnc.messageField(1) { blurMsg in
                 blurMsg.cgFloatField(1, blurRadius)
+                blurMsg.boolField(2, blurIsOpaque)
+                blurMsg.boolField(3, blurDither)
             }
         }
         let satFilter = ChronoProtobufEncoder.encode { fEnc in
@@ -659,6 +663,7 @@ public enum DisplayListArchiveBuilder {
     public static func encodeBlurFilterItem(
         radius: CGFloat,
         isOpaque: Bool = false,
+        dither: Bool = false,
         childItems: [Data],
         frame: CGRect,
         identity: UInt32
@@ -669,6 +674,7 @@ public enum DisplayListArchiveBuilder {
                     filterMsg.messageField(1) { blurMsg in
                         blurMsg.cgFloatField(1, radius)
                         blurMsg.boolField(2, isOpaque)
+                        blurMsg.boolField(3, dither)
                     }
                 }
             },
@@ -721,6 +727,7 @@ public enum DisplayListArchiveBuilder {
     public static func encodeVariableBlurFilterItem(
         radius: CGFloat,
         isOpaque: Bool = false,
+        dither: Bool = false,
         maskPNGAttachmentIndex: Int,
         maskScale: CGFloat,
         maskPixelSize: CGSize,
@@ -739,6 +746,7 @@ public enum DisplayListArchiveBuilder {
                     filterMsg.messageField(18) { varBlurMsg in
                         varBlurMsg.cgFloatField(1, radius)
                         varBlurMsg.boolField(2, isOpaque)
+                        varBlurMsg.boolField(3, dither)
                         varBlurMsg.messageField(4) { maskMsg in
                             maskMsg.dataField(1, maskImg, omitEmpty: false)
                         }

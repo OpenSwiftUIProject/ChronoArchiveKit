@@ -42,19 +42,39 @@ extension ChronoVectorRenderer {
             }
         }) else { return }
         let extent = current.extent
+        let groupExtent = extent.insetBy(dx: padding * scale, dy: padding * scale)
 
         if let blur = g.blurRadius, blur > 0.05 {
-            current = ChronoPreviewFilters.blur(current, radius: CGFloat(blur) * scale).cropped(to: extent)
+            if g.blurIsOpaque == true {
+                current = ChronoPreviewFilters.blur(
+                    current.cropped(to: groupExtent).clampedToExtent(),
+                    radius: CGFloat(blur) * scale
+                )
+                .cropped(to: groupExtent)
+                .composited(over: CIImage(color: .clear).cropped(to: extent))
+            } else {
+                current = ChronoPreviewFilters.blur(current, radius: CGFloat(blur) * scale).cropped(to: extent)
+            }
         }
         if let variable = g.variableBlur, variable.radius > 0.05,
            let mask = image({ drawVariableBlurMask(size: size, direction: variable.direction, cg: $0) }) {
-            // The archive host extends edge pixels instead of fading them out.
-            let groupExtent = extent.insetBy(dx: padding * scale, dy: padding * scale)
-            current = ChronoPreviewFilters.variableBlur(
-                current.cropped(to: groupExtent).clampedToExtent(),
-                mask: mask,
-                radius: CGFloat(variable.radius) * scale
-            ).cropped(to: groupExtent).composited(over: CIImage(color: .clear).cropped(to: extent))
+            if variable.isOpaque {
+                current = ChronoPreviewFilters.variableBlur(
+                    current.cropped(to: groupExtent).clampedToExtent(),
+                    mask: mask,
+                    radius: CGFloat(variable.radius) * scale
+                )
+                .cropped(to: groupExtent)
+                .composited(over: CIImage(color: .clear).cropped(to: extent))
+            } else {
+                let extendedMask = mask.cropped(to: groupExtent).clampedToExtent().cropped(to: extent)
+                current = ChronoPreviewFilters.variableBlur(
+                    current,
+                    mask: extendedMask,
+                    radius: CGFloat(variable.radius) * scale
+                )
+                .cropped(to: extent)
+            }
         }
         if let threshold = g.alphaThreshold {
             current = ChronoPreviewFilters.alphaThreshold(
@@ -105,7 +125,10 @@ extension ChronoVectorRenderer {
         guard let snapshot = cg.makeImage() else { return }
         let deviceRect = cg.convertToDeviceSpace(rect)
         let scale = deviceRect.width / max(1, rect.width)
-        let source = CIImage(cgImage: snapshot).clampedToExtent()
+        let snapshotImage = CIImage(cgImage: snapshot)
+        let source = glass.blurIsOpaque
+            ? snapshotImage.clampedToExtent()
+            : snapshotImage.cropped(to: deviceRect)
         let blurred = ChronoPreviewFilters.saturate(
             ChronoPreviewFilters.blur(source, radius: CGFloat(glass.blurRadius) * scale),
             amount: CGFloat(glass.saturation)

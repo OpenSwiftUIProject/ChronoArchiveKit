@@ -21,7 +21,7 @@ extension ChronoSample {
         func reflection(y: Double, width: Double, height: Double, centerX: Double) -> ChronoNode {
             .effectGroup(
                 x: 0, y: y, width: width, height: height,
-                variableBlur: .init(radius: 9, direction: .topToBottom)
+                variableBlur: .init(radius: 9, direction: .topToBottom, isOpaque: true)
             ) {
                 ChronoNode.roundedRect(.init(x: 0, y: 0, width: width, height: height, cornerRadius: 0, fill: sea))
                 for (index, length) in [58.0, 78, 50, 66].enumerated() {
