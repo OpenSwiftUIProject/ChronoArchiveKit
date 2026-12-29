@@ -13,6 +13,12 @@ Open `ChronoArchiveKitExample.xcworkspace` and run `ChronoArchiveKitExample` on 
 - Tap **Use as Home Screen Widget** and add **Published Widget** from the Home Screen gallery.
 - Tap **Start Live Activity** (for example on **Now Playing** for a continuous 60fps spinning vinyl & pulsing equalizer in Dynamic Island, or **Push-Ups** for an interactive `+10` `LiveActivityIntent` button), then lock or swipe home to see it live without timeline reloads.
 
+## Inspect a device build in ChronoExplorer
+
+Run the example on an iPhone using development signing and an App Group shared by the app and extension. In a sample, choose **Small**, **Medium**, **Lock Screen** or **Island**, then tap **Export to ChronoExplorer** under **Compiled archive**. The app writes the displayed compilation to `Documents/ChronoExplorer`. Small and Medium produce separate files. Both Live Activity surfaces use the same multi-surface file.
+
+In [ChronoExplorer](https://github.com/OpenSwiftUIProject/ChronoExplorer) on the Mac, choose **File → Import from iPhone…**, select your device and the example app, then use the default folder. The app exports a compiled sample on demand. Publishing a widget or starting a Live Activity is optional.
+
 ## How it fits together
 
 | File | Role |
