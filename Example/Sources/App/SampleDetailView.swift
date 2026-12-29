@@ -107,14 +107,8 @@ private struct ArchiveSection: View {
     let document: ChronoDocument
     let surface: SampleDetailView.PreviewSurface
 
-    private struct Summary: Sendable {
-        var byteCount: Int
-        var stateCount: Int
-        var attachmentCount: Int
-        var kindLabel: String
-    }
-
-    @State private var result: Result<Summary, any Error>?
+    @State private var result: Result<CompiledArchive, any Error>?
+    @State private var exportMessage: String?
 
     private struct Input: Equatable {
         var document: ChronoDocument
@@ -125,10 +119,21 @@ private struct ArchiveSection: View {
         Section("Compiled archive") {
             switch result {
             case .success(let summary):
-                LabeledContent("Format", value: summary.kindLabel)
-                LabeledContent("Size", value: Int64(summary.byteCount), format: .byteCount(style: .file))
+                LabeledContent("Format", value: "." + summary.fileExtension)
+                LabeledContent("Size", value: Int64(summary.data.count), format: .byteCount(style: .file))
                 LabeledContent("States", value: summary.stateCount, format: .number)
                 LabeledContent("Attachments", value: summary.attachmentCount, format: .number)
+                Button("Export to ChronoExplorer", systemImage: "square.and.arrow.up") {
+                    do {
+                        let url = try summary.export()
+                        exportMessage = "Saved \(url.lastPathComponent) in Documents/ChronoExplorer. Import it from your Mac."
+                    } catch {
+                        exportMessage = error.localizedDescription
+                    }
+                }
+                if let exportMessage {
+                    Text(exportMessage).font(.footnote).foregroundStyle(.secondary)
+                }
             case .failure(let error):
                 Text(error.localizedDescription)
                     .foregroundStyle(.red)
@@ -137,34 +142,19 @@ private struct ArchiveSection: View {
             }
         }
         .task(id: Input(document: document, surface: surface)) {
+            result = nil
+            exportMessage = nil
             let document = document
-            let surface = surface
-            result = await Task.detached {
-                Result {
-                    switch surface {
-                    case .small, .medium:
-                        let family: ChronoWidgetFamily = (surface == .small) ? .systemSmall : .systemMedium
-                        let report = try ChronoArchiveCompiler.compile(
-                            document: document,
-                            request: .init(targetSize: family.defaultPointSize, family: family)
-                        )
-                        return Summary(
-                            byteCount: report.archiveData.count,
-                            stateCount: report.stateCount,
-                            attachmentCount: report.uniqueAttachmentCount,
-                            kindLabel: ".chrono-timeline"
-                        )
-                    case .lockScreen, .island:
-                        let report = try ChronoArchiveCompiler.compileLiveActivity(document: document)
-                        return Summary(
-                            byteCount: report.archiveData.count,
-                            stateCount: report.stateCount,
-                            attachmentCount: report.uniqueAttachmentCount,
-                            kindLabel: ".activity-archive"
-                        )
-                    }
-                }
+            let family: ChronoWidgetFamily? = switch surface {
+            case .small: .systemSmall
+            case .medium: .systemMedium
+            case .lockScreen, .island: nil
+            }
+            let compiled = await Task.detached {
+                Result { try CompiledArchive(document: document, family: family) }
             }.value
+            guard !Task.isCancelled else { return }
+            result = compiled
         }
     }
 }
